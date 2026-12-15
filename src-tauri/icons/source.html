@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 1024px; height: 1024px;
+    background: transparent; overflow: hidden;
+  }
+  svg { display: block; width: 1024px; height: 1024px; }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- 温润翡翠绿渐变：与主卡片木行色统一，上亮下沉 -->
+    <linearGradient id="jade" x1="0.25" y1="0.05" x2="0.75" y2="0.98">
+      <stop offset="0%" stop-color="#35c470"/>
+      <stop offset="45%" stop-color="#1b8e4c"/>
+      <stop offset="100%" stop-color="#0f6032"/>
+    </linearGradient>
+    <!-- 极细玉边高光，防深绿/深黑壁纸吞没 -->
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b8ffd6" stop-opacity="0.78"/>
+      <stop offset="45%" stop-color="#2fa962" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#062e18" stop-opacity="0.65"/>
+    </linearGradient>
+    <!-- 精细浮雕：柔和外投影 + 微光轮廓 + 底部深绿厚度层 + 仅沿边缘的轻斜角高光 -->
+    <filter id="emboss" x="-18%" y="-18%" width="136%" height="136%">
+      <!-- 1. 淡淡外轮廓晕光（同色绿底也能清晰分离） -->
+      <feMorphology in="SourceAlpha" operator="dilate" radius="4" result="dil"/>
+      <feGaussianBlur in="dil" stdDeviation="7" result="haloBlur"/>
+      <feFlood flood-color="#ffffff" flood-opacity="0.30" result="haloCol"/>
+      <feComposite in="haloCol" in2="haloBlur" operator="in" result="halo"/>
+
+      <!-- 2. 柔外阴影 -->
+      <feOffset in="SourceAlpha" dx="0" dy="24" result="shOff"/>
+      <feGaussianBlur in="shOff" stdDeviation="20" result="shBlur"/>
+      <feFlood flood-color="#041c0e" flood-opacity="0.48" result="shCol"/>
+      <feComposite in="shCol" in2="shBlur" operator="in" result="dropShadow"/>
+
+      <!-- 3. 浮雕底托（下偏 14px 的深翠立体厚度） -->
+      <feOffset in="SourceAlpha" dx="0" dy="14" result="extOff"/>
+      <feFlood flood-color="#0a4222" flood-opacity="0.96" result="extCol"/>
+      <feComposite in="extCol" in2="extOff" operator="in" result="extrude"/>
+
+      <!-- 4. 仅在笔画上边缘的细腻斜角反光（不泛白整个字面） -->
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="bump"/>
+      <feSpecularLighting in="bump" surfaceScale="5" specularConstant="0.45" specularExponent="42" lighting-color="#d8ffea" result="spec">
+        <feDistantLight azimuth="235" elevation="42"/>
+      </feSpecularLighting>
+      <feComposite in="spec" in2="SourceAlpha" operator="in" result="specClip"/>
+
+      <!-- 先合成本体+斜角高光（screen 混合，保留浓翠绿色） -->
+      <feBlend in="SourceGraphic" in2="specClip" mode="screen" result="litFace"/>
+
+      <feMerge>
+        <feMergeNode in="dropShadow"/>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="extrude"/>
+        <feMergeNode in="litFace"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <text
+    x="512"
+    y="816"
+    text-anchor="middle"
+    font-family="'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif"
+    font-weight="700"
+    font-size="830"
+    fill="url(#jade)"
+    stroke="url(#rim)"
+    stroke-width="6"
+    paint-order="stroke fill"
+    filter="url(#emboss)"
+  >甲</text>
+</svg>
+</body>
+</html>

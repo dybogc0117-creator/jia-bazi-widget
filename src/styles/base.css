@@ -1,0 +1,121 @@
+:root {
+  --hz-font: "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", "Songti SC", "STSong", "SimSun", serif;
+  --ui-font: -apple-system, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+html, body {
+  margin: 0; padding: 0; background: transparent; overflow: hidden;
+  font-family: var(--ui-font); font-size: 13px;
+  -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none;
+  cursor: default;
+}
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input, select { font: inherit; color: inherit; }
+
+.hz { font-family: var(--hz-font); font-weight: 700; }
+
+/* ---------- 主题变量：毛玻璃通透感与乳白纯净度的平衡 ---------- */
+.theme {
+  --mu: #187a40; --huo: #cf3025; --tu: #8a5b20; --jin: #b37c0a; --shui: #1f60ba;
+  --ink: #181922; --sub: rgba(24, 25, 34, .65); --line: rgba(24, 25, 34, .11);
+  --tint: rgba(24, 25, 34, .055);
+  --field-bg: rgba(255, 255, 255, .52); --field-bd: rgba(24, 25, 34, .13);
+  --wheel-bg: rgba(255, 255, 255, .28); --wheel-hi: rgba(255, 255, 255, .64); --wheel-bd: rgba(24, 25, 34, .08);
+  --acc: #6c5ce7;
+  --veil: .58;
+  --glass-solid: rgba(246, 248, 252, .90);
+  --edge: var(--edge-dyn, rgba(255, 255, 255, .74));
+  --edge-in: rgba(255, 255, 255, .86);
+  --shadow: 20, 24, 44; --shadow-a: .18;
+  --he: #188046; --he-bg: rgba(30, 160, 90, .14); --ch: #d44639; --ch-bg: rgba(232, 86, 72, .14);
+  color: var(--ink);
+}
+.theme.dark {
+  --mu: #62db92; --huo: #ff7164; --tu: #ebb57a; --jin: #ffd46e; --shui: #72b8ff;
+  --ink: #f3f4f8; --sub: rgba(235, 238, 250, .68); --line: rgba(255, 255, 255, .13);
+  --tint: rgba(255, 255, 255, .09);
+  --field-bg: rgba(255, 255, 255, .09); --field-bd: rgba(255, 255, 255, .18);
+  --wheel-bg: rgba(255, 255, 255, .04); --wheel-hi: rgba(255, 255, 255, .12); --wheel-bd: rgba(255, 255, 255, .10);
+  --acc: #a99bff;
+  --veil: .62;
+  --glass-solid: rgba(20, 22, 32, .90);
+  --edge: rgba(255, 255, 255, .18);
+  --edge-in: rgba(255, 255, 255, .14);
+  --shadow: 0, 0, 0; --shadow-a: .42;
+  --he: #6fe0a2; --ch: #ff9a8f;
+}
+.theme, .theme * {
+  transition-property: color, background-color, border-color, fill;
+  transition-duration: .65s;
+  transition-timing-function: cubic-bezier(.25, .8, .25, 1);
+}
+.theme .no-tr, .theme .no-tr * { transition: none; }
+.theme button, .theme .chip, .theme input, .theme select { transition-duration: .18s; }
+
+input::placeholder { color: var(--sub); opacity: 1; }
+
+.e-mu { color: var(--mu); } .e-huo { color: var(--huo); } .e-tu { color: var(--tu); }
+.e-jin { color: var(--jin); } .e-shui { color: var(--shui); }
+.dark .glow { text-shadow: 0 0 14px color-mix(in srgb, currentColor 42%, transparent); }
+.sub { color: var(--sub); }
+
+/* ---------- 玻璃质感：斜向天光渐变 + 细磨砂颗粒 + 内高光倒角 ---------- */
+.glass {
+  position: relative; isolation: isolate; overflow: hidden;
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--edge-in), inset 0 -0.5px 0 rgba(0, 0, 0, .05);
+}
+.glass > .frost {
+  position: absolute; inset: -40px; z-index: -2; pointer-events: none;
+  filter: blur(22px) saturate(1.35) brightness(1.04);
+  transition: none;
+}
+.glass > .tint {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, calc(var(--veil) + .12)) 0%,
+    rgba(255, 255, 255, var(--veil)) 52%,
+    rgba(244, 247, 255, calc(var(--veil) - .07)) 100%
+  );
+}
+.dark .glass > .tint {
+  background: linear-gradient(
+    155deg,
+    rgba(36, 40, 58, calc(var(--veil) + .06)) 0%,
+    rgba(18, 20, 30, var(--veil)) 55%,
+    rgba(12, 14, 22, calc(var(--veil) + .04)) 100%
+  );
+}
+/* 极细微磨砂纹理（类似 Apple / Fluent 亚克力噪点），消除纯色塑料感 */
+.glass > .tint::after {
+  content: "";
+  position: absolute; inset: 0; pointer-events: none;
+  opacity: .038;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+.dark .glass > .tint::after { opacity: .055; }
+.glass.solid > .tint { background: var(--glass-solid); }
+
+.glass > .sheen {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; transition: none;
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, .48), transparent 60%);
+  opacity: 0;
+}
+.dark .glass > .sheen { background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, .15), transparent 60%); }
+
+/* ---------- 分段控件 ---------- */
+.seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: 999px; background: var(--tint); }
+.seg > button { position: relative; z-index: 1; padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--sub); }
+.seg > button.on { color: var(--ink); font-weight: 500; }
+.seg > .thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 999px; background: rgba(255, 255, 255, .90); box-shadow: 0 1px 4px rgba(0, 0, 0, .10); transition: none; }
+.dark .seg > .thumb { background: rgba(255, 255, 255, .18); }
+.dark .seg > button.on { color: #fff; }
+
+.lvl { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-family: var(--hz-font); font-weight: 700; flex-shrink: 0; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: default; }
+.chip.he { background: var(--he-bg); color: var(--he); }
+.chip.ch { background: var(--ch-bg); color: var(--ch); }
+
+::-webkit-scrollbar { width: 0; height: 0; }
