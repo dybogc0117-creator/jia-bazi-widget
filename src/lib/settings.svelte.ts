@@ -44,6 +44,7 @@ export const settings = $state<Settings>(structuredClone(DEFAULTS));
 export const ready = $state({ v: false });
 
 let store: Store | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const me = getCurrentWindow().label;
 
 export async function initSettings() {
@@ -56,12 +57,15 @@ export async function initSettings() {
   ready.v = true;
 }
 
-/** 修改设置：写入存储并广播给其他窗口 */
+/** 修改设置：立即广播给其他窗口，磁盘持久化防抖（避免滑块快速拖动阻塞 IPC） */
 export async function update(patch: Partial<Settings>) {
   Object.assign(settings, patch);
   const snap = $state.snapshot(settings) as Settings;
-  await store?.set('settings', snap);
   await emit('settings-changed', { from: me, s: snap });
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    store?.set('settings', $state.snapshot(settings) as Settings).catch(() => {});
+  }, 180);
 }
 
 /** 是否处于深色（auto：22:00–07:00；adaptive：随背后真实亮度自适应） */

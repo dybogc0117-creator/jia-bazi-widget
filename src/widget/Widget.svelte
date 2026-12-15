@@ -76,9 +76,82 @@
   let detailOpen = false;
   let trayHovering = false;
 
-  function syncGlass() {
-    if (!glass?.native || !cardEl) return;
-    glass.sync(cardEl, R.value * us.value * sc.value, 1);
+  /** 当前已提交到 DOM 的缩放/尺寸，用于缩小动画时严格执行「玻璃先缩、卡片后缩」避免跨进程穿帮 */
+  let domZoom = settings.scale || 1;
+  let domW = 308;
+  let domH = 160;
+  let domR = 24;
+  let shrinkPending = 0;
+  let geomGen = 0;
+  let appliedGen = 0;
+
+  function syncGlass(): Promise<void> {
+    if (!glass?.native || !cardEl) return Promise.resolve();
+    return glass.sync(cardEl, domR * domZoom * sc.value, 1);
+  }
+
+  /**
+   * 玻璃优先同步几何：
+   * - 变大时：先放大 DOM 卡片，再放大底层毛玻璃（毛玻璃始终在卡片之内）
+   * - 变小时：先将底层毛玻璃按速度前瞻一步缩到目标尺寸并等待 DWM 提交一帧，再按帧序平滑缩小 DOM 卡片，
+   *   保持 60fps 流畅弹簧的同时，从根源消除快速缩放/复原时毛玻璃滞后露出卡片边缘的穿帮现象。
+   */
+  function commitGeometry(nextW: number, nextH: number, nextR: number, nextZoom: number) {
+    if (!cardEl) return;
+    const prevEffW = domW * domZoom;
+    const prevEffH = domH * domZoom;
+    const nextEffW = nextW * nextZoom;
+    const nextEffH = nextH * nextZoom;
+    const shrinking = glass?.native && (nextEffW < prevEffW - 0.3 || nextEffH < prevEffH - 0.3);
+
+    const applyDom = () => {
+      domW = nextW;
+      domH = nextH;
+      domR = nextR;
+      domZoom = nextZoom;
+      cardEl.style.width = `${nextW}px`;
+      cardEl.style.height = `${nextH}px`;
+      cardEl.style.borderRadius = `${nextR}px`;
+      if (zoomEl) zoomEl.style.zoom = String(nextZoom);
+      applyFrost();
+    };
+
+    if (!shrinking) {
+      appliedGen = ++geomGen;
+      applyDom();
+      void syncGlass();
+      return;
+    }
+
+    const gen = ++geomGen;
+    shrinkPending++;
+    // 缩小期间对毛玻璃做 ~2.5 帧速度前瞻（严格钳位在 [target, current] 内），彻底抵消 DWM 跨进程合成延迟
+    const leadZoom =
+      us.velocity < -0.01
+        ? clamp(nextZoom + us.velocity * 0.042, Math.min(us.target, nextZoom), nextZoom)
+        : nextZoom;
+    const leadW =
+      W.velocity < -1 ? clamp(nextW + W.velocity * 0.042, Math.min(W.target, nextW), nextW) : nextW;
+    const leadH =
+      H.velocity < -1 ? clamp(nextH + H.velocity * 0.042, Math.min(H.target, nextH), nextH) : nextH;
+    const gw = leadW * leadZoom * sc.value;
+    const gh = leadH * leadZoom * sc.value;
+    const gl = M + (leadW * leadZoom - gw) / 2;
+    const gt = M + ty.value * leadZoom + (leadH * leadZoom - gh) / 2;
+
+    void glass!
+      .syncRect(gl, gt, gw, gh, nextR * leadZoom * sc.value, 1)
+      .then(() => new Promise<void>((r) => requestAnimationFrame(() => r())))
+      .then(() => {
+        shrinkPending = Math.max(0, shrinkPending - 1);
+        if (gen <= appliedGen) return;
+        appliedGen = gen;
+        applyDom();
+        // 动画刚落稳时用真实 DOM 边界做一次像素级锁定
+        if (shrinkPending === 0 && !us.moving && !W.moving && !H.moving) {
+          void syncGlass();
+        }
+      });
   }
 
   function applyFrost() {
@@ -100,27 +173,35 @@
   let frostCtl: ReturnType<typeof createFrost> | null = null;
 
   function needSize() {
-    const s = Math.max(us.value, us.target, wheelScaling ? 1.75 : 0) * 1.04;
+    const s = Math.max(us.value, us.target, domZoom, wheelScaling ? 1.75 : 0) * 1.04;
     return {
-      w: Math.ceil(Math.max(W.value, W.target) * s + 2 * M),
-      h: Math.ceil(Math.max(H.value, H.target) * s + 2 * M),
+      w: Math.ceil(Math.max(W.value, W.target, domW) * s + 2 * M),
+      h: Math.ceil(Math.max(H.value, H.target, domH) * s + 2 * M),
     };
   }
-  async function syncWindow() {
+  async function syncWindow(allowShrink = false) {
     const n = needSize();
     if (n.w < 60 || n.h < 60) return;
-    if (Math.abs(n.w - winSize.w) < 1 && Math.abs(n.h - winSize.h) < 1) return;
-    winSize = n;
-    await win.setSize(new LogicalSize(n.w, n.h));
-    syncGlass();
+    const targetW = allowShrink ? n.w : Math.max(n.w, winSize.w);
+    const targetH = allowShrink ? n.h : Math.max(n.h, winSize.h);
+    if (Math.abs(targetW - winSize.w) < 1 && Math.abs(targetH - winSize.h) < 1) return;
+    winSize = { w: targetW, h: targetH };
+    await win.setSize(new LogicalSize(targetW, targetH));
+    await syncGlass();
   }
   let shrinkT: ReturnType<typeof setTimeout> | undefined;
   function scheduleShrink() {
     clearTimeout(shrinkT);
-    shrinkT = setTimeout(() => {
-      if (!W.moving && !H.moving && !us.moving && !wheelScaling) syncWindow();
-      else scheduleShrink();
-    }, 200);
+    shrinkT = setTimeout(async () => {
+      if (!W.moving && !H.moving && !us.moving && !wheelScaling && shrinkPending === 0) {
+        // 先确保原生毛玻璃已完全提交到静止尺寸，再收缩窗口边界，杜绝直角裁切
+        await syncGlass();
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        await syncWindow(true);
+      } else {
+        scheduleShrink();
+      }
+    }, 180);
   }
 
   let posQueued: { x: number; y: number } | null = null;
@@ -436,11 +517,8 @@
   // ---------------- 生命周期（使用 onMount，绝不因响应式状态重跑销毁监听） ----------------
   onMount(() => {
     const offs = [
-      composite({ W, H, R }, (v) => {
-        cardEl.style.width = `${v.W}px`;
-        cardEl.style.height = `${v.H}px`;
-        cardEl.style.borderRadius = `${v.R}px`;
-        syncGlass();
+      composite({ W, H, R, us }, (v) => {
+        commitGeometry(v.W, v.H, v.R, v.us);
       }),
       composite({ sc, ty, rx, ry, lift }, (v) => {
         const atRestScale = Math.abs(v.sc - 1) < 0.0008 && Math.abs(v.rx) < 0.02 && Math.abs(v.ry) < 0.02;
@@ -452,14 +530,9 @@
         }
         const l = clamp(v.lift, 0, 1.2);
         cardEl.style.boxShadow = `0 ${4 + 10 * l}px ${18 + 22 * l}px rgba(var(--shadow), calc(var(--shadow-a) * ${0.72 + 0.58 * l})), inset 0 1px 0 var(--edge-in)`;
-        syncGlass();
+        if (shrinkPending === 0) void syncGlass();
       }),
       sheen.on((v) => (sheenEl.style.opacity = String(v))),
-      us.on((v) => {
-        if (zoomEl) zoomEl.style.zoom = String(v);
-        applyFrost();
-        syncGlass();
-      }),
       composite({ px, py }, (v) => {
         if (!snapping) return;
         setPos(Math.round(v.px), Math.round(v.py));

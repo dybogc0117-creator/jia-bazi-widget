@@ -18,7 +18,7 @@ jobs:
           - platform: windows-latest
             args: '--bundles nsis'
             rust_target: ''
-          - platform: macos-14
+          - platform: macos-latest
             args: '--target universal-apple-darwin --bundles dmg'
             rust_target: 'aarch64-apple-darwin,x86_64-apple-darwin'
 
