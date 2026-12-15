@@ -1,3 +1,4 @@
+mod desktop;
 mod glass;
 mod wallpaper;
 
@@ -30,8 +31,7 @@ fn widget_reset_pos(app: tauri::AppHandle) {
 fn summon_widget(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("widget") {
         let _ = w.set_ignore_cursor_events(false);
-        let _ = w.set_always_on_bottom(false);
-        let _ = w.set_always_on_top(true);
+        desktop::set_level(&w, "top");
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -62,6 +62,7 @@ pub fn run() {
             widget_summon,
             widget_hide,
             widget_reset_pos,
+            desktop::widget_set_level,
             glass::glass_attach,
             glass::glass_update,
             glass::backdrop_luma,
@@ -69,31 +70,46 @@ pub fn run() {
             wallpaper::wallpaper_info
         ])
         .setup(|app| {
+            // 初始化桌面摆件窗口样式（ToolWindow + 豁免 Aero Peek / Win+D）
+            if let Some(w) = app.get_webview_window("widget") {
+                desktop::init_window(&w, true);
+            }
+            if let Some(w) = app.get_webview_window("detail") {
+                desktop::init_window(&w, false);
+            }
+            if let Some(w) = app.get_webview_window("menu") {
+                desktop::init_window(&w, false);
+            }
+
             // 不绑定系统原生白框右键菜单，改为统一的前端磨砂菜单窗口
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("甲 · 八字小组件")
-                .on_tray_icon_event(|tray, e| {
-                    if let TrayIconEvent::Click {
+                .on_tray_icon_event(|tray, e| match e {
+                    TrayIconEvent::Enter { .. } => {
+                        let _ = tray.app_handle().emit("tray:hover", true);
+                    }
+                    TrayIconEvent::Leave { .. } => {
+                        let _ = tray.app_handle().emit("tray:hover", false);
+                    }
+                    TrayIconEvent::Click {
                         button,
                         button_state: MouseButtonState::Up,
                         position,
                         ..
-                    } = e
-                    {
-                        match button {
-                            MouseButton::Left => summon_widget(tray.app_handle()),
-                            MouseButton::Right => {
-                                let _ = tray.app_handle().emit(
-                                    "menu:open-tray",
-                                    serde_json::json!({
-                                        "x": position.x.round() as i32,
-                                        "y": position.y.round() as i32,
-                                    }),
-                                );
-                            }
-                            _ => {}
+                    } => match button {
+                        MouseButton::Left => summon_widget(tray.app_handle()),
+                        MouseButton::Right => {
+                            let _ = tray.app_handle().emit(
+                                "menu:open-tray",
+                                serde_json::json!({
+                                    "x": position.x.round() as i32,
+                                    "y": position.y.round() as i32,
+                                }),
+                            );
                         }
-                    }
+                        _ => {}
+                    },
+                    _ => {}
                 });
             if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")) {
                 tray = tray.icon(icon);

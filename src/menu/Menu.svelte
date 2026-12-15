@@ -508,7 +508,7 @@
         <button class="aback" use:press={{ depth: 0.92 }} onclick={() => switchKind('tray')} title="返回">←</button>
         <div class="emblem hz">甲</div>
         <div class="atitle">甲 · {tr('八字小组件', trad)}</div>
-        <div class="aver sub">v0.1.1 · {tr('十干之首，观日之象', trad)}</div>
+        <div class="aver sub">v0.1.2 · {tr('十干之首，观日之象', trad)}</div>
         <div class="sep big"></div>
         <div class="credit">
           <div class="by">Designed &amp; Created by <b>diony</b> · 小狄</div>

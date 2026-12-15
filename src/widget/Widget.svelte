@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { getCurrentWindow, LogicalSize, PhysicalPosition, cursorPosition, availableMonitors, type Monitor } from '@tauri-apps/api/window';
   import { emit, listen } from '@tauri-apps/api/event';
+  import { invoke } from '@tauri-apps/api/core';
   import { settings, update, isDark, type Layout, type Profile } from '../lib/settings.svelte';
   import { Spring, T, composite, springCurve, rubber, clamp } from '../lib/spring';
   import { attachGlass, type GlassHandle } from '../lib/glass';
@@ -70,9 +71,10 @@
   let frost: FrostLayer = null;
   let hasFrost = $state(false);
 
-  /** 菜单 / 详情是否打开：打开期间绝不让小卡片沉到底层消失 */
+  /** 菜单 / 详情 / 托盘悬停状态：操作期间绝不让小卡片沉到底层 */
   let menuOpen = false;
   let detailOpen = false;
+  let trayHovering = false;
 
   function syncGlass() {
     if (!glass?.native || !cardEl) return;
@@ -182,8 +184,10 @@
       ignoring = false;
       await win.setIgnoreCursorEvents(false).catch(() => {});
     }
-    await win.setAlwaysOnBottom(false);
-    await win.setAlwaysOnTop(true);
+    await invoke('widget_set_level', { level: 'top' }).catch(async () => {
+      await win.setAlwaysOnBottom(false);
+      await win.setAlwaysOnTop(true);
+    });
     await win.show();
     if (focus) await win.setFocus().catch(() => {});
     syncGlass();
@@ -197,8 +201,8 @@
 
   async function releaseSummon() {
     if (!summoned) return;
-    // 正在操作菜单、详情、拖动、悬停、或录入生辰时绝不沉底
-    if (down || hovering || menuOpen || detailOpen || mode === 'onboard') {
+    // 正在操作菜单、详情、拖动、悬停卡片、悬停托盘图标或录入生辰时绝不沉底
+    if (down || hovering || trayHovering || menuOpen || detailOpen || mode === 'onboard') {
       summonT = setTimeout(releaseSummon, 1500);
       return;
     }
@@ -211,8 +215,10 @@
     // 菜单 / 详情打开中且选了桌面层时，等关闭后再沉底，避免"调着调着本体不见了"
     if (summoned) return;
     if (lv === 'desktop' && (menuOpen || detailOpen || mode === 'onboard')) return;
-    await win.setAlwaysOnTop(lv === 'top');
-    await win.setAlwaysOnBottom(lv === 'desktop');
+    await invoke('widget_set_level', { level: lv }).catch(async () => {
+      await win.setAlwaysOnTop(lv === 'top');
+      await win.setAlwaysOnBottom(lv === 'desktop');
+    });
   }
 
   async function workAreaOf(x: number, y: number) {
@@ -515,6 +521,15 @@
         applyLevel(settings.level);
       }
     });
+    const unTrayHover = listen<boolean>('tray:hover', (e) => {
+      trayHovering = e.payload;
+      if (trayHovering && summoned) {
+        clearTimeout(summonT);
+      } else if (!trayHovering && summoned) {
+        clearTimeout(summonT);
+        summonT = setTimeout(releaseSummon, 2000);
+      }
+    });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && editing && settings.profile) cancelEdit();
@@ -535,6 +550,7 @@
       un4.then((f) => f());
       unMenu.then((f) => f());
       unDetail.then((f) => f());
+      unTrayHover.then((f) => f());
     };
   });
 

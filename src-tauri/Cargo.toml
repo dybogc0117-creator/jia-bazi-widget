@@ -1,6 +1,6 @@
 [package]
 name = "bazi-widget"
-version = "0.1.1"
+version = "0.1.2"
 description = "八字小组件"
 edition = "2021"
 
