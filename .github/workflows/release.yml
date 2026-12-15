@@ -17,10 +17,13 @@ jobs:
         include:
           - platform: windows-latest
             args: '--bundles nsis'
+            rust_target: ''
           - platform: macos-latest
             args: '--target aarch64-apple-darwin --bundles dmg'
+            rust_target: 'aarch64-apple-darwin'
           - platform: macos-latest
             args: '--target x86_64-apple-darwin --bundles dmg'
+            rust_target: 'x86_64-apple-darwin'
 
     runs-on: ${{ matrix.platform }}
 
@@ -37,7 +40,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.rust_target }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -52,8 +55,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
-          releaseName: '甲 · 八字小组件 ${{ github.ref_type == 'tag' && github.ref_name || "v0.1.0" }}'
+          tagName: 'v__VERSION__'
+          releaseName: '甲 · 八字小组件 v__VERSION__'
           releaseBody: |
             ### 下载安装
             - **Windows (x64)**：下载 `*_x64-setup.exe` 安装包
