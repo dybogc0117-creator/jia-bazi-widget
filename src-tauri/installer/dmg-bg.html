@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 660px; height: 400px; overflow: hidden;
+    background: radial-gradient(circle at 38% 18%, #ffffff 0%, #f4f7fa 52%, #e9eef5 100%);
+    font-family: -apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    -webkit-font-smoothing: antialiased; position: relative;
+  }
+  .ray {
+    position: absolute; inset: -25%;
+    background: linear-gradient(124deg, transparent 26%, rgba(255,255,255,.85) 42%, rgba(255,255,255,.12) 58%, transparent 70%);
+    filter: blur(18px);
+  }
+  .head {
+    position: absolute; top: 34px; left: 0; right: 0; text-align: center;
+  }
+  .title {
+    display: inline-flex; align-items: center; gap: 12px;
+    font-size: 24px; font-weight: 600; letter-spacing: 0.08em; color: #181a22;
+  }
+  .jia {
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+    font-weight: 700; font-size: 27px; color: #198647;
+  }
+  .vbar { width: 1.5px; height: 18px; background: rgba(24, 26, 34, .16); }
+  .sub { margin-top: 6px; font-size: 12px; letter-spacing: 0.16em; color: rgba(24, 26, 34, .46); }
+
+  /* 两个轻雾托盘（精准对齐 appPosition 180,215 与 applicationFolderPosition 480,215） */
+  .slot {
+    position: absolute; top: 145px; width: 140px; height: 140px; border-radius: 28px;
+    background: linear-gradient(155deg, rgba(255,255,255,.85), rgba(255,255,255,.55));
+    border: 1px solid rgba(255, 255, 255, .95);
+    box-shadow: 0 12px 32px rgba(24, 30, 52, .06), 0 0 0 1px rgba(24, 26, 34, .04);
+  }
+  .slot.l { left: 110px; }
+  .slot.r { left: 410px; }
+
+  .arrow {
+    position: absolute; left: 266px; top: 199px; width: 128px; height: 32px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .hint {
+    position: absolute; bottom: 52px; left: 0; right: 0; text-align: center;
+    font-size: 12px; letter-spacing: 0.08em; color: rgba(24, 26, 34, .54);
+  }
+  .credit {
+    position: absolute; bottom: 20px; left: 0; right: 0; text-align: center;
+    font-size: 11px; letter-spacing: 0.06em; color: rgba(24, 26, 34, .36);
+  }
+</style>
+</head>
+<body>
+  <div class="ray"></div>
+  <div class="head">
+    <div class="title"><span class="jia">甲</span><span class="vbar"></span><span>八字小组件</span></div>
+    <div class="sub">十干之首 · 观日之象</div>
+  </div>
+  <div class="slot l"></div>
+  <div class="arrow">
+    <svg width="84" height="24" viewBox="0 0 84 24" fill="none">
+      <line x1="4" y1="12" x2="74" y2="12" stroke="#198647" stroke-opacity="0.45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 5"/>
+      <path d="M68 6 L76 12 L68 18" stroke="#198647" stroke-opacity="0.72" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </div>
+  <div class="slot r"></div>
+  <div class="hint">将左侧图标拖入「应用程序」即可安装</div>
+  <div class="credit">Designed by diony</div>
+</body>
+</html>

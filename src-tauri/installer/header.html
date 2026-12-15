@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 150px; height: 57px; overflow: hidden;
+    background: #ffffff;
+    font-family: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    display: flex; align-items: center; justify-content: flex-end; padding-right: 14px; gap: 8px;
+  }
+  .hz { font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif; font-weight: 700; }
+  .jia {
+    font-size: 32px; line-height: 1;
+    background: linear-gradient(155deg, #28ab5f 0%, #198647 55%, #106333 100%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 2px 3px rgba(16, 70, 38, .15));
+  }
+  .dots { display: flex; flex-direction: column; gap: 3px; }
+  .dots i { width: 3.5px; height: 3.5px; border-radius: 50%; display: block; opacity: .75; }
+</style>
+</head>
+<body>
+  <div class="dots">
+    <i style="background:#187a40"></i>
+    <i style="background:#cf3025"></i>
+    <i style="background:#8a5b20"></i>
+    <i style="background:#b37c0a"></i>
+    <i style="background:#1f60ba"></i>
+  </div>
+  <div class="jia hz">甲</div>
+</body>
+</html>

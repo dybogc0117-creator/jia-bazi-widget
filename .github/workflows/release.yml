@@ -18,12 +18,9 @@ jobs:
           - platform: windows-latest
             args: '--bundles nsis'
             rust_target: ''
-          - platform: macos-latest
-            args: '--target aarch64-apple-darwin --bundles dmg'
-            rust_target: 'aarch64-apple-darwin'
-          - platform: macos-latest
-            args: '--target x86_64-apple-darwin --bundles dmg'
-            rust_target: 'x86_64-apple-darwin'
+          - platform: macos-14
+            args: '--target universal-apple-darwin --bundles dmg'
+            rust_target: 'aarch64-apple-darwin,x86_64-apple-darwin'
 
     runs-on: ${{ matrix.platform }}
 
@@ -59,9 +56,8 @@ jobs:
           releaseName: '甲 · 八字小组件 v__VERSION__'
           releaseBody: |
             ### 下载安装
-            - **Windows (x64)**：下载 `*_x64-setup.exe` 安装包
-            - **macOS (Apple Silicon / M 系列芯片)**：下载 `*_aarch64.dmg`
-            - **macOS (Intel 芯片)**：下载 `*_x64.dmg`
+            - **Windows (x64)**：下载 `*_x64-setup.exe` 安装包（已定制简体中文向导与「甲」翡翠宋体视觉）
+            - **macOS (通用版，同时支持 Apple Silicon / M 系列与 Intel 芯片)**：下载 `*_universal.dmg`（已定制拖入安装视觉面板）
 
             > 注：未做苹果公证的 `.dmg` 首次打开若提示无法验证开发者，在「系统设置 → 隐私与安全性」点击「仍要打开」即可。
 
