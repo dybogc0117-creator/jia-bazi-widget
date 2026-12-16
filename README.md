@@ -10,8 +10,13 @@
 
 | 平台 | 文件 | 安装方式 |
 |---|---|---|
-| Windows x64 | `*_x64-setup.exe` | 运行安装向导 |
-| macOS 通用版（Apple Silicon 和 Intel） | `*_universal.dmg` | 打开磁盘映像，将应用拖到「应用程序」 |
+| Windows x64 | `Jia-Bazi-Widget_*_x64-setup.exe` | 运行安装向导（支持原地覆盖升级，保留配置） |
+| macOS 通用版（Apple Silicon 和 Intel） | `Jia-Bazi-Widget_*_universal.dmg` | 打开磁盘映像，将应用拖到「应用程序」 |
+
+> **首次下载 / 安装提示放行说明**（个人开源软件，尚未购买商业代码签名证书）：
+> - **Windows 浏览器拦截**：Edge 点下载提示 `...` →「保留」→「显示更多」→「仍然保留」；Chrome 在下载栏或 `Ctrl+J` 点「保留危险文件」。
+> - **Windows SmartScreen 蓝色弹窗**：点「更多信息」→「仍要运行」即可。
+> - **macOS 提示无法验证开发者**：打开「系统设置 → 隐私与安全性」，底部点「仍要打开」。
 
 ## v0.2.0 更新
 

@@ -10,7 +10,44 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: 甲 · 八字小组件 v${{ steps.meta.outputs.version }}
+          draft: false
+          prerelease: false
+          body: |
+            ### 下载安装
+            - **Windows (x64)**：下载 `Jia-Bazi-Widget_${{ steps.meta.outputs.version }}_x64-setup.exe`（简体中文向导，支持原地覆盖升级，不丢失生辰与配置）
+            - **macOS 通用版（Apple Silicon M 系列 / Intel）**：下载 `Jia-Bazi-Widget_${{ steps.meta.outputs.version }}_universal.dmg`（打开后拖入「应用程序」）
+
+            ### 首次下载 / 安装安全提示放行说明
+            本项目为个人开源免费软件，尚未购买商业代码签名证书，下载或首次运行时浏览器与系统可能会弹出常规安全提醒：
+            - **Windows 浏览器拦截**：
+              - **Edge**：下载提示处点 `...` → **保留** → **显示更多** → **仍然保留**
+              - **Chrome**：下载栏或 `Ctrl+J` 下载页点 **保留危险文件**
+            - **Windows 蓝色弹窗（「Windows 已保护你的电脑」）**：点击 **「更多信息」** → 点击 **「仍要运行」** 即可正常安装
+            - **macOS（「无法验证开发者」）**：打开 **「系统设置 → 隐私与安全性」**，在底部找到提示并点击 **「仍要打开」**
+
+            Designed & Created by diony (小狄).
+
   publish-tauri:
+    needs: prepare-release
     strategy:
       fail-fast: false
       matrix:
@@ -18,9 +55,13 @@ jobs:
           - platform: windows-latest
             args: '--bundles nsis'
             rust_target: ''
+            bundle_dir: 'src-tauri/target/release/bundle/nsis'
+            asset_suffix: 'x64-setup.exe'
           - platform: macos-latest
             args: '--target universal-apple-darwin --bundles dmg'
             rust_target: 'aarch64-apple-darwin,x86_64-apple-darwin'
+            bundle_dir: 'src-tauri/target/universal-apple-darwin/release/bundle/dmg'
+            asset_suffix: 'universal.dmg'
 
     runs-on: ${{ matrix.platform }}
 
@@ -47,21 +88,32 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and upload release assets
-        uses: tauri-apps/tauri-action@v0
+      - name: Build installer
+        run: npm run tauri build -- ${{ matrix.args }}
+
+      - name: Normalize release asset filename
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_VERSION: ${{ needs.prepare-release.outputs.version }}
+          BUNDLE_DIR: ${{ matrix.bundle_dir }}
+          ASSET_SUFFIX: ${{ matrix.asset_suffix }}
+        run: |
+          node -e "
+            const fs = require('fs'), path = require('path');
+            const dir = process.env.BUNDLE_DIR;
+            const suf = process.env.ASSET_SUFFIX;
+            const ver = process.env.APP_VERSION;
+            const hit = fs.readdirSync(dir).find(f => f.endsWith(suf));
+            if (!hit) throw new Error('Installer not found in ' + dir + ' ending with ' + suf);
+            fs.mkdirSync('release-assets', { recursive: true });
+            const dst = path.join('release-assets', 'Jia-Bazi-Widget_' + ver + '_' + suf);
+            fs.copyFileSync(path.join(dir, hit), dst);
+            console.log('Staged:', dst, fs.statSync(dst).size, 'bytes');
+          "
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
         with:
-          tagName: 'v__VERSION__'
-          releaseName: '甲 · 八字小组件 v__VERSION__'
-          releaseBody: |
-            ### 下载安装
-            - **Windows (x64)**：下载 `*_x64-setup.exe` 安装包（已定制简体中文向导与「甲」翡翠宋体视觉）
-            - **macOS (通用版，同时支持 Apple Silicon / M 系列与 Intel 芯片)**：下载 `*_universal.dmg`（已定制拖入安装视觉面板）
-
-            > 注：未做苹果公证的 `.dmg` 首次打开若提示无法验证开发者，在「系统设置 → 隐私与安全性」点击「仍要打开」即可。
-
-            Designed & Created by diony (小狄).
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          tag_name: v${{ needs.prepare-release.outputs.version }}
+          files: release-assets/*
+          fail_on_unmatched_files: true
