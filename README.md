@@ -93,3 +93,20 @@ tests/               命理规则、日期边界、分布和磨砂图层测试
 | 右键小卡片 | 布局、主题、繁体、一行结论、冲合点亮、层级、开机自启、重新录入生辰 |
 | 托盘图标 | 左键将卡片叫到前台，右键可隐藏或重置位置 |
 | 详情窗 | Esc 或点外部关闭，万年历可以左右拖动或用滚轮翻月 |
+
+## 隐私声明 / Privacy Policy
+
+本应用为纯本地离线桌面软件：你录入的出生时间、城市与偏好设置仅保存在本机用户配置目录中，应用**不发起任何网络请求，不收集、上传或共享任何个人数据与遥测信息**。
+
+This application runs completely offline on the user's local device. Birth time, city selection, and preferences are stored exclusively in local application storage. The software **does not transfer any data over the network and collects zero personal data, analytics, or telemetry**.
+
+## 代码签名政策 / Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(application in progress)*.
+
+- **Build & Signing**: Official release binaries are built directly from this public repository via reproducible [GitHub Actions](.github/workflows/release.yml) workflows.
+- **Team Roles**: Committers, reviewers, and release approvers are limited to the repository maintainer (`dybogc0117-creator` / diony).
+
+## 开源协议 / License
+
+本项目采用 [MIT License](LICENSE) 开源。
