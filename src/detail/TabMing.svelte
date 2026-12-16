@@ -1,18 +1,46 @@
 <script lang="ts">
-  import { tenGod, eCls, charTip, type Chart } from '../lib/bazi';
-  import { shensha } from '../lib/shensha';
+  import { tenGod, eCls, ECLS, ELEM, charTip, type Chart } from '../lib/bazi';
+  import { shensha, SHENSHA_TIP } from '../lib/shensha';
+  import type { XiYongResult } from '../lib/xiyong';
   import { tr } from '../lib/i18n';
   import { press } from '../lib/actions';
   import { Spring, T, springCurve } from '../lib/spring';
   import { fmtTime } from '../lib/solar';
-  import type { Profile } from '../lib/settings.svelte';
+  import { settings, update, type Profile } from '../lib/settings.svelte';
 
-  let { chart, profile, trad, dark }: { chart: Chart; profile: Profile | null; trad: boolean; dark: boolean } = $props();
+  let { chart, xy, profile, trad, dark }: {
+    chart: Chart; xy: XiYongResult; profile: Profile | null; trad: boolean; dark: boolean;
+  } = $props();
 
   const P = $derived(chart.pillars);
-  const ss = $derived(shensha(P.map((p) => [p.g, p.z])));
+  const ss = $derived(shensha(chart));
+  const tip = $derived.by(() => {
+    const { ling, di, shi, adjustment } = xy.parts;
+    const blend = adjustment ? ` · 合局${adjustment > 0 ? '+' : ''}${adjustment}` : '';
+    return tr(`${xy.pattern} · ${xy.score} 分\n得令 ${ling}/40 · 得地 ${di}/30 · 得势 ${shi}/30${blend}\n${xy.reason}\n点击微调喜用`, trad);
+  });
+  let picking = $state(false);
+  let picker: HTMLDivElement;
+  function choose(i: number) {
+    const current = xy.xi;
+    if (current.includes(i)) {
+      if (current.length > 1) update({ customXi: current.filter(e => e !== i) });
+    } else {
+      update({ customXi: current.length === 2 ? [i] : [...current, i] });
+    }
+  }
+  function closeOutside(e: Event) {
+    if (picking && !picker.contains(e.target as Node)) picking = false;
+  }
+  function escape(e: KeyboardEvent) {
+    if (picking && e.key === 'Escape') {
+      e.preventDefault();
+      picking = false;
+      picker.querySelector('button')?.focus();
+    }
+  }
   const yNow = new Date().getFullYear();
-  let dy = $state(Math.max(0, chart.dayun.findIndex((d) => yNow >= d.sy && yNow <= d.ey)));
+  let dy = $derived(Math.max(0, chart.dayun.findIndex((d) => yNow >= d.sy && yNow <= d.ey)));
   let showSS = $state(false);
   const cur = $derived(chart.dayun[dy]);
 
@@ -42,13 +70,32 @@
   const birth = $derived(profile ? `${profile.gender ? '乾造' : '坤造'} · ${fmtTime(profile.solar)} 真太阳时` : '');
 </script>
 
+<svelte:window onpointerdown={closeOutside} onfocusin={closeOutside} onblur={() => (picking = false)} onkeydowncapture={escape} />
+
 <div class="ming">
   <div class="head st">
-    <div>
-      <div class="title">{tr('我的命盘', trad)}</div>
-      <div class="sub small">{tr(birth, trad)}</div>
+    <div class="title">{tr('我的命盘', trad)}</div>
+    <div class="picker" bind:this={picker}>
+      <button class="pill small" use:press={{ depth: 0.97 }} title={tip} aria-expanded={picking} onclick={() => (picking = !picking)}>
+        <span class="hz">{chart.dayMaster}</span>日主 · {tr(xy.strength, trad)} · 喜{#each xy.xi as e}<span class="hz {ECLS[e]}">{ELEM[e]}</span>{/each}
+        <span class="arr sub" class:open={picking}>▾</span>
+      </button>
+      {#if picking}
+        <div class="choices small" in:up={{ delay: 0 }}>
+          <div class="choice-head sub">
+            <span>{tr(settings.customXi ? '手动喜用' : '自动喜用', trad)}</span>
+            <span>{tr('选一至两项', trad)}</span>
+          </div>
+          <div class="elements">
+            {#each ELEM as el, i}
+              <button class="hz {ECLS[i]}" use:press aria-pressed={xy.xi.includes(i)} onclick={() => choose(i)}>{el}</button>
+            {/each}
+          </div>
+          <button class="reset" use:press onclick={() => { update({ customXi: null }); picking = false; }}>{tr('恢复自动', trad)}</button>
+        </div>
+      {/if}
     </div>
-    <span class="pill small">{chart.dayMaster}{tr('日主', trad)}</span>
+    <div class="birth sub small">{tr(birth, trad)}</div>
   </div>
 
   <div class="tb st">
@@ -71,13 +118,15 @@
     <div class="lab">{tr('自坐', trad)}</div>{#each P as p}<div class="small">{tr(p.zizuo, trad)}</div>{/each}
     <div class="lab">{tr('空亡', trad)}</div>{#each P as p}<div class="small">{p.xunkong}</div>{/each}
     <div class="line"></div>
-    <button class="sstog sub small" use:press={{ depth: 0.97 }} onclick={() => (showSS = !showSS)}>
+    <button class="sstog sub small" use:press={{ depth: 0.97 }} aria-expanded={showSS} onclick={() => (showSS = !showSS)}>
       {tr('神煞', trad)} <span class="arr" class:open={showSS}>▾</span>
     </button>
     {#if showSS}
       <div class="ssrow" transition:grow>
         <div></div>
-        {#each ss as list}<div class="small sslist">{#each list as s}<div>{tr(s, trad)}</div>{/each}</div>{/each}
+        {#each ss as list}
+          <div class="small sslist">{#each list as s}<div title={tr(SHENSHA_TIP[s], trad)}>{tr(s, trad)}</div>{/each}</div>
+        {/each}
       </div>
     {/if}
   </div>
@@ -112,9 +161,26 @@
 
 <style>
   .small { font-size: 12px; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start; }
-  .title { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+  .head { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px; position: relative; z-index: 2; }
+  .title { font-size: 15px; font-weight: 600; }
+  .birth { grid-column: 1 / -1; }
+  .picker { position: relative; }
   .pill { padding: 4px 10px; border-radius: 999px; background: var(--tint); }
+  .pill .arr { margin-left: 3px; }
+  .choices {
+    position: absolute; right: 0; top: calc(100% + 6px); padding: 12px; border-radius: 16px;
+    background: color-mix(in srgb, var(--glass-solid) 26%, #f8f9fc);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--edge); box-shadow: 0 6px 20px rgba(var(--shadow), var(--shadow-a));
+    transform-origin: top right;
+  }
+  :global(.dark) .choices { background: color-mix(in srgb, var(--glass-solid) 26%, #161820); }
+  .choice-head, .elements { display: flex; justify-content: space-between; gap: 5px; }
+  .elements { margin: 10px 0; }
+  .elements button { width: 31px; height: 31px; border-radius: 50%; font-size: 16px; }
+  .elements button:hover { background: var(--tint); }
+  .elements button[aria-pressed=true] { background: color-mix(in srgb, currentColor 12%, transparent); box-shadow: inset 0 0 0 1px currentColor; }
+  .reset { display: block; margin: auto; color: var(--acc); }
   .tb { display: grid; grid-template-columns: 34px repeat(4, 1fr); row-gap: 6px; text-align: center; align-items: center; margin-top: 18px; }
   .lab { font-size: 12px; color: var(--sub); text-align: left; align-self: start; padding-top: 1px; }
   .big { display: inline-block; font-size: 30px; line-height: 1.15; }

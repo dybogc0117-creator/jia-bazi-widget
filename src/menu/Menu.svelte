@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { version } from '../../package.json';
   import { getCurrentWindow, LogicalSize, PhysicalPosition, availableMonitors, type Monitor } from '@tauri-apps/api/window';
   import { emit, listen } from '@tauri-apps/api/event';
   import { invoke } from '@tauri-apps/api/core';
   import { enable as autoOn, disable as autoOff, isEnabled as autoIs } from '@tauri-apps/plugin-autostart';
-  import { settings, update, isDark, type Layout, type ThemeMode } from '../lib/settings.svelte';
+  import { settings, natal, update, isDark, watchTime, type Layout, type ThemeMode } from '../lib/settings.svelte';
   import { Spring, T, composite, clamp } from '../lib/spring';
   import { attachGlass, type GlassHandle } from '../lib/glass';
+  import { createFrost, frostStyle, type FrostLayer } from '../lib/frost';
   import { press } from '../lib/actions';
-  import { pillarsAt, buildChart, summarize, charRel, elemOf, LEVELS, type Pillar } from '../lib/bazi';
+  import { pillarsAt, summarize, charRel, elemOf, LEVELS, type Pillar } from '../lib/bazi';
   import { tr } from '../lib/i18n';
 
   const win = getCurrentWindow();
@@ -41,20 +43,7 @@
 
   // 实时排盘：缩略图动态映射今天的八字与吉/平/静状态
   const tp = $derived<Pillar[]>(pillarsAt(now));
-  const chart = $derived(
-    settings.profile
-      ? buildChart(
-          settings.profile.solar.y,
-          settings.profile.solar.m,
-          settings.profile.solar.d,
-          settings.profile.solar.h,
-          settings.profile.solar.mi,
-          settings.profile.gender,
-        )
-      : null,
-  );
-  const up = $derived<Pillar[]>(chart ? chart.pillars.map((p) => [p.g, p.z] as Pillar) : []);
-  const sum = $derived(chart ? summarize(tp, up, chart.dayMaster) : null);
+  const sum = $derived(natal.chart && natal.xy && summarize(tp, natal.chart, natal.xy, settings.extRel));
   const level = $derived(sum?.level ?? LEVELS[1]);
 
   const COL_L = ['#187a40', '#cf3025', '#8a5b20', '#b37c0a', '#1f60ba'];
@@ -62,7 +51,7 @@
   function thumbColor(c: string, isDarkThumb: boolean, key?: string) {
     if (key && settings.lit && sum) {
       const r = charRel(sum.rel, key);
-      if (!r.he && !r.ch) return isDarkThumb ? 'rgba(235,238,250,.28)' : 'rgba(24,25,34,.25)';
+      if (!r.he && !r.ch && !r.xh) return isDarkThumb ? 'rgba(235,238,250,.28)' : 'rgba(24,25,34,.25)';
     }
     return (isDarkThumb ? COL_D : COL_L)[elemOf(c)];
   }
@@ -91,6 +80,10 @@
   let subEl: HTMLDivElement;
   let glass: GlassHandle | null = null;
   let nativeGlass = $state(false);
+  let frost = $state.raw<FrostLayer>(null);
+  let frostCtl: ReturnType<typeof createFrost> | null = null;
+  let mainHeight = $state(0);
+  let subHeight = $state(0);
   let open = false;
   let closedAt = 0;
   let winPos = { x: 0, y: 0 };
@@ -153,6 +146,7 @@
     mainTop = Math.round(clamp((p.y - wy) / sf, PAD, CARD_WIN_H - PAD - 220));
 
     await win.setPosition(new PhysicalPosition(wx, wy));
+    frostCtl?.setPos(wx, wy);
 
     mSc.set(0.93);
     mOp.set(0);
@@ -197,6 +191,7 @@
     winPos = { x: wx, y: wy };
 
     await win.setPosition(new PhysicalPosition(wx, wy));
+    frostCtl?.setPos(wx, wy);
 
     mSc.set(0.94);
     mOp.set(0);
@@ -301,8 +296,15 @@
       glass = await attachGlass(24);
       if (disposed) return;
       nativeGlass = glass.native;
+      if (!nativeGlass) {
+        frostCtl = createFrost((f) => {
+          frost = f;
+          if (open) glass?.sampleLuma(winPos.x, winPos.y, mainEl).then(l => { if (l !== null) bgLuma = l; });
+        });
+      }
     })();
 
+    const stopClock = watchTime(t => { if (open) now = t; });
     const u1 = listen<{ x: number; y: number; hasProfile: boolean }>('menu:open', (e) => {
       if (Date.now() - closedAt > 100) openCardMenu(e.payload);
     });
@@ -321,6 +323,8 @@
     window.addEventListener('keydown', key);
     return () => {
       disposed = true;
+      stopClock();
+      frostCtl?.destroy();
       offs.forEach((o) => o());
       u1.then((f) => f());
       uTray.then((f) => f());
@@ -386,6 +390,9 @@
     const w = kind === 'about' ? ABOUT_W : TRAY_W;
     return `right:${PAD}px;bottom:${PAD}px;width:${w}px;transform-origin:100% 100%`;
   });
+  const mainLeft = $derived(kind === 'card' ? (subSide === 'right' ? PAD : PAD + SUB_W + GAP)
+    : TRAY_WIN_W - PAD - (kind === 'about' ? ABOUT_W : TRAY_W));
+  const subTop = $derived(Math.min(mainTop, Math.max(PAD, CARD_WIN_H - PAD - subHeight)));
   const subLeft = $derived(subSide === 'right' ? PAD + MAIN_W + GAP : PAD);
 </script>
 
@@ -394,11 +401,13 @@
   <!-- 主磨砂面板（卡片右键一级菜单 / 托盘右键菜单 / 关于甲） -->
   <div
     class="panel glass"
-    class:solid={!nativeGlass}
+    class:solid={!nativeGlass && !frost}
     bind:this={mainEl}
+    bind:offsetHeight={mainHeight}
     use:observeMain
     style={mainPosStyle}
   >
+    <div class="frost" style={frostStyle(frost, mainLeft, kind === 'card' ? mainTop : TRAY_WIN_H - PAD - mainHeight)}></div>
     <div class="tint"></div>
 
     {#if kind === 'card'}
@@ -508,7 +517,7 @@
         <button class="aback" use:press={{ depth: 0.92 }} onclick={() => switchKind('tray')} title="返回">←</button>
         <div class="emblem hz">甲</div>
         <div class="atitle">甲 · {tr('八字小组件', trad)}</div>
-        <div class="aver sub">v0.1.3 · {tr('十干之首，观日之象', trad)}</div>
+        <div class="aver sub">v{version} · {tr('十干之首，观日之象', trad)}</div>
         <div class="sep big"></div>
         <div class="credit">
           <div class="by">Designed &amp; Created by <b>diony</b> · 小狄</div>
@@ -521,13 +530,15 @@
   <!-- 二级可视化磨砂浮层（仅卡片右键菜单使用） -->
   <div
     class="panel glass subpanel"
-    class:solid={!nativeGlass}
+    class:solid={!nativeGlass && !frost}
     class:hidden={kind !== 'card' || !activeSub}
     bind:this={subEl}
+    bind:offsetHeight={subHeight}
     use:observeSub
-    style="left:{subLeft}px;top:{Math.min(mainTop, CARD_WIN_H - PAD - 320)}px;width:{SUB_W}px;transform-origin:{subSide === 'right' ? '0 24px' : '100% 24px'}"
+    style="left:{subLeft}px;top:{subTop}px;width:{SUB_W}px;transform-origin:{subSide === 'right' ? '0 24px' : '100% 24px'}"
     onpointerenter={() => clearTimeout(hoverT)}
   >
+    <div class="frost" style={frostStyle(frost, subLeft, subTop)}></div>
     <div class="tint"></div>
     <div class="swrap">
       {#if kind === 'card' && activeSub === 'look'}
@@ -574,7 +585,7 @@
               <div class="mini-day" class:md={dark}>
                 <div class="hz md-c" style="color:{thumbColor(tp[2][0], dark, 't-g-2')}">{tp[2][0]}</div>
                 <div class="hz md-c" style="color:{thumbColor(tp[2][1], dark, 't-z-2')}">{tp[2][1]}</div>
-                <div class="mbar short"></div>
+                <div class="mbar short" style="background:{level.c}"></div>
               </div>
             </div>
             <span class="nm">{tr('极简日柱', trad)}</span>
@@ -598,6 +609,14 @@
               <div class="tdesc sub">{tr('仅点亮与命盘有作用的字', trad)}</div>
             </div>
             <span class="tog" class:on={settings.lit}></span>
+          </button>
+
+          <button class="trow" use:press={{ depth: 0.98 }} aria-pressed={settings.extRel} onclick={() => update({ extRel: !settings.extRel })}>
+            <div class="tinfo">
+              <div class="tname">{tr('刑害三合', trad)}</div>
+              <div class="tdesc sub">{tr('合盘展开刑害与三合半合', trad)}</div>
+            </div>
+            <span class="tog" class:on={settings.extRel}></span>
           </button>
 
           <button class="trow" use:press={{ depth: 0.98 }} onclick={() => update({ trad: !settings.trad })}>

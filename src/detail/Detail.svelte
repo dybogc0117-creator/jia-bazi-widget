@@ -2,11 +2,11 @@
   import { onMount } from 'svelte';
   import { getCurrentWindow, LogicalSize, PhysicalPosition, availableMonitors, type Monitor } from '@tauri-apps/api/window';
   import { emit, listen } from '@tauri-apps/api/event';
-  import { settings, isDark } from '../lib/settings.svelte';
+  import { settings, natal, isDark, watchTime } from '../lib/settings.svelte';
   import { Spring, T, composite, springCurve, clamp } from '../lib/spring';
   import { attachGlass, type GlassHandle } from '../lib/glass';
   import { createFrost, frostStyle, type FrostLayer } from '../lib/frost';
-  import { buildChart, ymdKey, type Pillar } from '../lib/bazi';
+  import { baziDateKey } from '../lib/bazi';
   import { tr } from '../lib/i18n';
   import Segmented from '../components/Segmented.svelte';
   import TabHepan from './TabHepan.svelte';
@@ -18,11 +18,10 @@
   const CW = 360;
 
   let now = $state(new Date());
-  setInterval(() => (now = new Date()), 30_000);
   let bgLuma = $state<number | null>(null);
   const dark = $derived(isDark(now, bgLuma));
-  const chart = $derived(settings.profile ? buildChart(settings.profile.solar.y, settings.profile.solar.m, settings.profile.solar.d, settings.profile.solar.h, settings.profile.solar.mi, settings.profile.gender) : null);
-  const up = $derived<Pillar[]>(chart ? chart.pillars.map((p) => [p.g, p.z] as Pillar) : []);
+  const chart = $derived(natal.chart);
+  const xy = $derived(natal.xy);
 
   const veilStyle = $derived.by(() => {
     const l = bgLuma ?? 0.55;
@@ -39,8 +38,10 @@
   const TABS = ['hepan', 'cal', 'ming'];
   let tab = $state('hepan');
   let dir = $state(1);
-  let todayKey = $state(ymdKey(new Date()));
-  let dateKey = $state(ymdKey(new Date()));
+  const todayKey = $derived(baziDateKey(now));
+  let selected = $state<string | null>(null);
+  const dateKey = $derived(selected ?? todayKey);
+  const selectDate = (key: string) => { selected = key === todayKey ? null : key; };
   function setTab(t: string) {
     if (t === tab) return;
     dir = TABS.indexOf(t) > TABS.indexOf(tab) ? 1 : -1;
@@ -83,9 +84,9 @@
   async function openAt(a: { x: number; y: number; w: number; h: number }) {
     const sf = await win.scaleFactor();
     const wa = await workAreaOf(a.x + a.w / 2, a.y + a.h / 2);
-    const winH = Math.min(880, Math.floor(wa.h / sf));
+    const winH = Math.min(960, Math.floor(wa.h / sf));
     await win.setSize(new LogicalSize(CW + PAD * 2, winH));
-    const estH = Math.min(cardEl?.offsetHeight || 700, winH - PAD * 2) * sf;
+    const estH = Math.min(Math.max(cardEl.offsetHeight, 700), winH - PAD * 2) * sf;
     const cw = CW * sf, pad = PAD * sf, gap = 10 * sf;
     let side: 'right' | 'left' | 'below' = 'right';
     let cx = a.x + a.w + gap;
@@ -94,6 +95,9 @@
     let cy = side === 'below' ? a.y + a.h + gap : a.y;
     cy = clamp(cy, wa.y + 8 * sf, Math.max(wa.y + 8 * sf, wa.y + wa.h - estH - 8 * sf));
     const x = Math.round(cx - pad), y = Math.round(cy - pad);
+    // 展开神煞或多行关系时保留页签，仅在可用空间不足时滚动正文。
+    const visibleH = Math.min(winH - PAD * 2, (wa.y + wa.h - cy) / sf - 8);
+    bodyEl.style.setProperty('--pane-limit', `${Math.floor(visibleH - bodyEl.offsetTop - 2)}px`);
     winPos = { x, y };
     await win.setPosition(new PhysicalPosition(x, y));
     frostCtl?.setPos(x, y);
@@ -105,7 +109,6 @@
     tx.set(side === 'right' ? -12 : side === 'left' ? 12 : 0);
     ty.set(side === 'below' ? -12 : 0);
 
-    todayKey = ymdKey(new Date());
     now = new Date();
     await win.show();
     await win.setFocus();
@@ -166,6 +169,7 @@
   }
 
   onMount(() => {
+    const stopClock = watchTime(t => { if (open) now = t; });
     const offs = [
       composite({ sc, op, tx, ty }, (v) => {
         const settled = Math.abs(v.sc - 1) < 0.0008 && Math.abs(v.tx) < 0.1 && Math.abs(v.ty) < 0.1;
@@ -190,6 +194,7 @@
           frost = f;
           hasFrost = !!f;
           if (frostEl) frostEl.style.cssText = frostStyle(frost, PAD, PAD, 1);
+          if (open) glass?.sampleLuma(winPos.x, winPos.y, cardEl).then(l => { if (l !== null) bgLuma = l; });
         });
       }
     })();
@@ -199,11 +204,12 @@
       openAt(e.payload);
     });
     const u2 = win.onFocusChanged(({ payload }) => { if (!payload && open && !pinned) close(); });
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const key = (e: KeyboardEvent) => { if (!e.defaultPrevented && e.key === 'Escape') close(); };
     window.addEventListener('keydown', key);
     const u3 = import.meta.env.DEV ? listen<string>('debug:tab', (e) => { pinned = true; setTab(e.payload); }) : Promise.resolve(() => {});
     return () => {
       disposed = true;
+      stopClock();
       offs.forEach((o) => o());
       frostCtl?.destroy();
       u1.then((f) => f()); u2.then((f) => f()); u3.then((f) => f());
@@ -230,22 +236,22 @@
         />
       </div>
       <div class="body" bind:this={bodyEl}>
-        {#if chart}
+        {#if chart && xy}
           {#key tab}
             <div class="pane" use:measurePane in:paneIn={{ dir }} out:paneOut={{ dir }}>
               {#if tab === 'hepan'}
-                <TabHepan {dateKey} {todayKey} {now} {chart} {up} trad={settings.trad} {dark} onToday={() => (dateKey = todayKey)} />
+                <TabHepan {dateKey} {todayKey} {now} {chart} {xy} trad={settings.trad} {dark} onToday={() => selectDate(todayKey)} />
               {:else if tab === 'cal'}
-                <TabCalendar {dateKey} {todayKey} {chart} {up} trad={settings.trad}
-                  onPick={(k) => (dateKey = k)}
-                  onHepan={(k) => { dateKey = k; setTab('hepan'); }} />
+                <TabCalendar {dateKey} {todayKey} {chart} {xy} trad={settings.trad}
+                  onPick={selectDate}
+                  onHepan={(k) => { selectDate(k); setTab('hepan'); }} />
               {:else}
-                <TabMing {chart} profile={settings.profile} trad={settings.trad} {dark} />
+                <TabMing {chart} {xy} profile={settings.profile} trad={settings.trad} {dark} />
               {/if}
             </div>
           {/key}
         {:else}
-          <div class="pane empty sub" use:measurePane>请先在小卡片上录入生辰</div>
+          <div class="pane empty sub" use:measurePane>{tr('请先在小卡片上录入生辰', settings.trad)}</div>
         {/if}
       </div>
     </div>
@@ -262,6 +268,8 @@
   .tabs { display: grid; }
   .tabs :global(.seg) { width: 100%; }
   .body { position: relative; display: grid; margin-top: 18px; overflow: hidden; margin-left: -20px; margin-right: -20px; margin-bottom: -20px; }
-  .pane { grid-area: 1 / 1; align-self: start; padding: 0 20px 20px; }
+  .pane { grid-area: 1 / 1; align-self: start; min-width: 0; max-height: var(--pane-limit, 750px); overflow-y: auto; padding: 0 20px 20px; }
+  .pane::-webkit-scrollbar { width: 4px; }
+  .pane::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
   .empty { padding: 40px 20px; text-align: center; font-size: 13px; }
 </style>

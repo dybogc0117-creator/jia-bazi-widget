@@ -1,29 +1,35 @@
 <script lang="ts">
-  import { pillarsAt, dayInfo, hourPillars, hourIndex, relations, levelOf, tenGod, summarize, eCls, charTip, LEVELS, type Pillar, type Chart } from '../lib/bazi';
+  import { pillarsForDay, dayInfo, hourPillars, hourIndex, chartPairs, ratePillar, tenGod, summarize, eCls, charTip, LEVELS, type Chart } from '../lib/bazi';
+  import type { XiYongResult } from '../lib/xiyong';
+  import { settings, update } from '../lib/settings.svelte';
+  import { springCurve, T } from '../lib/spring';
   import { tr } from '../lib/i18n';
   import { springTo, press } from '../lib/actions';
 
-  let { dateKey, todayKey, now, chart, up, trad, dark, onToday }: {
-    dateKey: string; todayKey: string; now: Date; chart: Chart; up: Pillar[]; trad: boolean; dark: boolean; onToday: () => void;
+  let { dateKey, todayKey, now, chart, xy, trad, dark, onToday }: {
+    dateKey: string; todayKey: string; now: Date; chart: Chart; xy: XiYongResult; trad: boolean; dark: boolean; onToday: () => void;
   } = $props();
 
   const isToday = $derived(dateKey === todayKey);
   const info = $derived(dayInfo(dateKey));
-  const tp = $derived.by(() => {
-    const [y, m, d] = dateKey.split('-').map(Number);
-    return pillarsAt(new Date(y, m - 1, d, now.getHours(), now.getMinutes()));
-  });
-  const sum = $derived(summarize(tp, up, chart.dayMaster));
+  const tp = $derived(pillarsForDay(dateKey, now));
+  const up = $derived(chartPairs(chart));
+  const sum = $derived(summarize(tp, chart, xy, settings.extRel));
   const curHour = $derived(hourIndex(now.getHours()));
   const hours = $derived(
     hourPillars(info.dg[0]).map((p) => {
-      const r = relations([p], up, -1);
-      return { p, L: levelOf(r.score, 1, -1.5), names: r.list.map((x) => x.name).join(' ') };
+      const { rel, level } = ratePillar(p, chart, xy, settings.extRel);
+      return { p, L: level, names: rel.list.map((x) => x.name).join(' ') };
     }),
   );
   const WK = '日一二三四五六';
 
-  let hl = $state<string[] | null>(null);
+  const curve = springCurve(T.hover);
+  function chipIn(_node: Element) {
+    return { duration: curve.duration, css: (t: number) => `opacity:${t};transform:scale(${0.9 + 0.1 * curve.easing(t)})` };
+  }
+  let hovered = $state('');
+  const hl = $derived(sum.rel.list.find(r => r.name === hovered)?.keys);
   const hs = (k: string) => (hl ? (hl.includes(k) ? { scale: 1.12, opacity: 1 } : { scale: 1, opacity: 0.16 }) : { scale: 1, opacity: 1 });
 </script>
 
@@ -56,13 +62,17 @@
   <div class="chips st">
     {#each sum.rel.list as r (r.name)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <span class="chip {r.type === '合' ? 'he' : 'ch'}" use:press={{ depth: 0.96 }}
-        onpointerenter={() => (hl = r.keys)} onpointerleave={() => (hl = null)}>
+      <span class="chip {r.type === '合' ? 'he' : r.type === '冲' ? 'ch' : 'xh'}" use:press={{ depth: 0.96 }} in:chipIn
+        onpointerenter={() => (hovered = r.name)} onpointerleave={() => (hovered = '')}>
         {tr(r.name, trad)}{r.day ? tr(' · 日支', trad) : ''}
       </span>
     {:else}
       <span class="sub small">{tr('与命盘无明显合冲', trad)}</span>
     {/each}
+    <button class="toggle sub" use:press aria-pressed={settings.extRel}
+      onclick={() => { hovered = ''; update({ extRel: !settings.extRel }); }}>
+      {tr(settings.extRel ? '收起刑害' : '+ 刑害三合', trad)}
+    </button>
   </div>
 
   <p class="sent st">{tr(sum.sentence, trad)}</p>
@@ -80,8 +90,8 @@
   </div>
 
   <div class="yj st">
-    <div><span style="color:#2fb36a">宜</span><span>{info.yi.join('　')}</span></div>
-    <div class="sub"><span>忌</span><span>{info.ji.join('　')}</span></div>
+    <div><span style="color:#2fb36a">宜</span><span>{tr(info.yi.join('　'), trad)}</span></div>
+    <div class="sub"><span>忌</span><span>{tr(info.ji.join('　'), trad)}</span></div>
   </div>
 
   {#if !isToday}
@@ -97,7 +107,9 @@
   .lab { grid-row: span 2; align-self: center; }
   .big { display: inline-block; font-size: 30px; line-height: 1.2; }
   .divider { grid-column: 1 / -1; border-top: 1px dashed var(--line); margin: 8px 0; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .toggle { padding: 3px 9px; border-radius: 999px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+  .toggle:hover { background: var(--tint); color: var(--ink); }
   .sent { font-size: 13px; line-height: 1.7; margin: 12px 0 0; }
   .st + .st { margin-top: 14px; }
   .hours { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; text-align: center; }

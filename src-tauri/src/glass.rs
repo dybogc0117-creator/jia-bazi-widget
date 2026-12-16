@@ -382,7 +382,11 @@ pub async fn backdrop_luma(x: i32, y: i32, w: i32, h: i32) -> Option<f32> {
             .ok()
             .flatten()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::wallpaper::cached_luma(x, y, w, h)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (x, y, w, h);
         None

@@ -3,11 +3,11 @@
   import { getCurrentWindow, LogicalSize, PhysicalPosition, cursorPosition, availableMonitors, type Monitor } from '@tauri-apps/api/window';
   import { emit, listen } from '@tauri-apps/api/event';
   import { invoke } from '@tauri-apps/api/core';
-  import { settings, update, isDark, type Layout, type Profile } from '../lib/settings.svelte';
+  import { settings, natal, update, isDark, watchTime, type Layout, type Profile } from '../lib/settings.svelte';
   import { Spring, T, composite, springCurve, rubber, clamp } from '../lib/spring';
   import { attachGlass, type GlassHandle } from '../lib/glass';
   import { createFrost, frostStyle, type FrostLayer } from '../lib/frost';
-  import { pillarsAt, buildChart, summarize, lunarLabel, type Pillar } from '../lib/bazi';
+  import { pillarsAt, summarize, lunarLabel, type Pillar } from '../lib/bazi';
   import CardFour from './CardFour.svelte';
   import Capsule from './Capsule.svelte';
   import MiniDay from './MiniDay.svelte';
@@ -19,16 +19,10 @@
 
   // ---------------- 数据 ----------------
   let now = $state(new Date());
-  const clock = setInterval(() => (now = new Date()), 10_000);
-  const minuteKey = $derived(Math.floor(now.getTime() / 60000));
-  const tp = $derived.by((): Pillar[] => {
-    void minuteKey;
-    return pillarsAt(now);
-  });
-  const chart = $derived(settings.profile ? buildChart(settings.profile.solar.y, settings.profile.solar.m, settings.profile.solar.d, settings.profile.solar.h, settings.profile.solar.mi, settings.profile.gender) : null);
-  const up = $derived<Pillar[]>(chart ? chart.pillars.map((p) => [p.g, p.z] as Pillar) : []);
-  const sum = $derived(chart ? summarize(tp, up, chart.dayMaster) : null);
-  const me = $derived(chart?.dayMaster ?? '己');
+  const stopClock = watchTime(t => (now = t));
+  const tp = $derived<Pillar[]>(pillarsAt(now));
+  const sum = $derived(natal.chart && natal.xy && summarize(tp, natal.chart, natal.xy, settings.extRel));
+  const me = $derived(natal.chart?.dayMaster ?? '己');
   let bgLuma = $state<number | null>(null);
   const dark = $derived(isDark(now, bgLuma));
   const lunar = $derived(lunarLabel(now));
@@ -499,7 +493,10 @@
   }
   async function onFinish(p: Profile) {
     editing = false;
-    await update({ profile: p });
+    const prev = settings.profile?.solar;
+    const sameBirth = prev && prev.y === p.solar.y && prev.m === p.solar.m && prev.d === p.solar.d
+      && prev.h === p.solar.h && prev.mi === p.solar.mi;
+    await update({ profile: p, customXi: sameBirth ? settings.customXi : null });
     clearTimeout(summonT);
     summonT = setTimeout(releaseSummon, 3000);
   }
@@ -673,7 +670,7 @@
   }, 90);
 
   onDestroy(() => {
-    clearInterval(clock);
+    stopClock();
     clearInterval(poll);
     clearTimeout(summonT);
     clearTimeout(shrinkT);

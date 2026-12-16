@@ -1,18 +1,22 @@
 <script lang="ts">
-  import { monthDays, dayInfo, relations, dayLevel as lvOf, tenGod, eCls, LEVELS, type Pillar, type Chart, type DayInfo } from '../lib/bazi';
+  import { monthDays, dayInfo, ratePillar, tenGod, eCls, LEVELS, type Chart, type DayInfo } from '../lib/bazi';
+  import type { XiYongResult } from '../lib/xiyong';
+  import { settings } from '../lib/settings.svelte';
   import { tr } from '../lib/i18n';
   import { press } from '../lib/actions';
   import { Spring, T, composite, springCurve, rubber, clamp } from '../lib/spring';
   import Segmented from '../components/Segmented.svelte';
 
-  let { dateKey, todayKey, chart, up, trad, onPick, onHepan }: {
-    dateKey: string; todayKey: string; chart: Chart; up: Pillar[]; trad: boolean;
+  let { dateKey, todayKey, chart, xy, trad, onPick, onHepan }: {
+    dateKey: string; todayKey: string; chart: Chart; xy: XiYongResult; trad: boolean;
     onPick: (k: string) => void; onHepan: (k: string) => void;
   } = $props();
 
   const pad = (n: number) => String(n).padStart(2, '0');
-  const [iy, im] = dateKey.split('-').map(Number);
-  let ym = $state({ y: iy, m: im });
+  let ym = $derived.by(() => {
+    const [y, m] = dateKey.split('-').map(Number);
+    return { y, m };
+  });
   let sub = $state('gz');
   const days = $derived(monthDays(ym.y, ym.m));
   const off = $derived((days[0].w + 6) % 7);
@@ -20,12 +24,11 @@
   const sel = $derived<DayInfo>(inMonth ? dayInfo(dateKey) : days[0]);
   const WK = '日一二三四五六';
 
-  const sp = (g: string) => [g[0], g[1]] as Pillar;
-  function dayLevel(d: DayInfo) {
-    const r = relations([sp(d.dg)], up, 0);
-    return { L: lvOf(sp(d.dg), up), key: r.list[0]?.name ?? '' };
-  }
-  const selLv = $derived(dayLevel(sel));
+  const ratings = $derived(days.map(({ dg }) => {
+    const { level, key } = ratePillar([dg[0], dg[1]], chart, xy, settings.extRel);
+    return { L: level, key };
+  }));
+  const selLv = $derived(ratings[sel.d - 1]);
   const jqs = $derived(days.filter((d) => d.jq).map((d) => `${d.jq} ${d.m}/${d.d}`).join(' · '));
 
   // ---------------- 翻月：拖动 / 滚轮 / 按钮 ----------------
@@ -173,8 +176,8 @@
       <div class="ring" bind:this={ringEl}></div>
       {#each Array(off) as _}<div></div>{/each}
       {#each days as d (d.key)}
-        {@const lv = dayLevel(d).L}
-        <button class="cell" class:today={d.key === todayKey} onclick={() => pick(d.key)}>
+        {@const lv = ratings[d.d - 1].L}
+        <button class="cell" class:today={d.key === todayKey} title={tr(lv.w + ' · ' + lv.tip, trad)} onclick={() => pick(d.key)}>
           <span class="num">{d.d}</span>
           <span class="hz sb" class:jq={!!d.jq}>{d.jq ? tr(d.jq, trad) : sub === 'gz' ? d.dg : tr(d.ld === '初一' ? d.lm : d.ld, trad)}</span>
           {#if lv !== LEVELS[1]}<span class="dot" style="background:{lv.c}"></span>{/if}
@@ -199,7 +202,7 @@
         {/each}
         <span class="small god">{tr(tenGod(chart.dayMaster, sel.dg[0]) + '日', trad)}{#if selLv.key}<span class="sub"> · {tr(selLv.key, trad)}</span>{/if}</span>
       </div>
-      <div class="sub small yj"><span style="color:#2fb36a">宜</span> {sel.yi.join(' ')}　<span>忌</span> {sel.ji.join(' ')}</div>
+      <div class="sub small yj"><span style="color:#2fb36a">宜</span> {tr(sel.yi.join(' '), trad)}　<span>忌</span> {tr(sel.ji.join(' '), trad)}</div>
       <button class="go" use:press onclick={() => onHepan(sel.key)}>{tr('与我合盘', trad)} →</button>
     </div>
   {/key}
@@ -235,7 +238,7 @@
   .dc { margin-top: 14px; border-radius: 16px; padding: 14px; background: var(--tint); }
   .dch { display: flex; justify-content: space-between; align-items: flex-start; }
   .dt { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
-  .gzrow { display: flex; align-items: baseline; gap: 12px; margin-top: 10px; white-space: nowrap; }
+  .gzrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-top: 10px; white-space: nowrap; }
   .gz .hz { font-size: 20px; }
   .u { margin-left: 2px; }
   .god { margin-left: auto; }

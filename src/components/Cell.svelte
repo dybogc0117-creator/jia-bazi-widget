@@ -11,15 +11,16 @@
     size?: number; delay?: number; trad?: boolean; glow?: boolean;
   } = $props();
 
-  const r = $derived(rel ? charRel(rel, k) : { he: false, ch: false });
-  const on = $derived(r.he || r.ch);
+  const r = $derived(rel ? charRel(rel, k) : { he: false, ch: false, xh: false });
+  const on = $derived(r.he || r.ch || r.xh);
+  const tag = $derived(r.ch ? '冲' : r.he ? '合' : rel?.list.find(x => x.keys.includes(k))?.type ?? '');
   const muted = $derived(lit && !on);
 </script>
 
 <span class="cell" use:springTo={{ opacity: muted ? 0.32 : 1, scale: 1 }}>
   <Glyph {c} {size} {delay} cls="{eCls(c)} {glow ? 'glow' : ''} {muted ? 'muted' : ''}" title={tr(charTip(c, me), trad)} />
   {#if lit && tags && on}
-    <span class="tag" class:ch={r.ch}>{tr(r.ch ? '冲' : '合', trad)}</span>
+    <span class="tag" class:ch={r.ch} class:xh={!r.ch && !r.he && r.xh}>{tr(tag, trad)}</span>
   {/if}
 </span>
 
@@ -31,4 +32,5 @@
     font: 700 12px var(--ui-font); color: var(--he);
   }
   .tag.ch { color: var(--ch); }
+  .tag.xh { color: var(--xh); }
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { Spring, T, clamp, rubber } from '../lib/spring';
 
   export type WheelItem = { value: string | number; label: string };
@@ -26,7 +26,7 @@
 
   const idxOf = (v: string | number) => Math.max(0, items.findIndex((x) => x.value === v));
 
-  const pos = new Spring(idxOf(value), { stiffness: 320, damping: 32, restDelta: 0.002, restSpeed: 0.01 });
+  const pos = new Spring(untrack(() => idxOf(value)), { stiffness: 320, damping: 32, restDelta: 0.002, restSpeed: 0.01 });
   let cur = $state(pos.value);
   const off = pos.on((v) => (cur = v));
   onDestroy(off);

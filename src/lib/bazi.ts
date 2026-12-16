@@ -1,21 +1,11 @@
 import { Solar } from 'lunar-javascript';
-
-export const STEMS = '甲乙丙丁戊己庚辛壬癸';
-export const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
-/** 天干五行 / 地支五行 / 地支本气（天干下标） */
-export const SE = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4];
-export const BE = [4, 2, 0, 0, 2, 1, 1, 2, 3, 3, 2, 4];
-export const BQ = [9, 5, 0, 1, 4, 2, 3, 5, 6, 7, 4, 8];
-export const ELEM = ['木', '火', '土', '金', '水'];
-export const ECLS = ['e-mu', 'e-huo', 'e-tu', 'e-jin', 'e-shui'];
+import { STEMS, BRANCHES, SE, BE, BQ, ECLS, ELEM, elemOf, hiddenQi, STEM_HE, LIU_HE, SAN_HE } from './elements.ts';
+import type { XiYongResult } from './xiyong.ts';
+export { STEMS, BRANCHES, SE, BE, BQ, ELEM, ECLS, elemOf };
 
 export type Pillar = [string, string];
 export type Gender = 0 | 1; // 0 女（坤造）1 男（乾造）
 
-export const elemOf = (c: string) => {
-  const i = STEMS.indexOf(c);
-  return i >= 0 ? SE[i] : BE[BRANCHES.indexOf(c)];
-};
 export const eCls = (c: string) => ECLS[elemOf(c)];
 export const isStem = (c: string) => STEMS.includes(c);
 
@@ -47,7 +37,8 @@ export function pillarsAt(d: Date): Pillar[] {
 }
 
 export function lunarLabel(d: Date) {
-  const l = Solar.fromYmd(d.getFullYear(), d.getMonth() + 1, d.getDate()).getLunar();
+  const [year, month, day] = baziDateKey(d).split('-').map(Number);
+  const l = Solar.fromYmd(year, month, day).getLunar();
   return `${l.getMonth() < 0 ? '闰' : ''}${l.getMonthInChinese()}月${l.getDayInChinese()}`;
 }
 
@@ -141,61 +132,89 @@ export function dayInfo(key: string): DayInfo {
 export const ymdKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-// ---------------- 合冲关系 ----------------
-const SH = ['甲己', '乙庚', '丙辛', '丁壬', '戊癸'];
-const LH = ['子丑', '寅亥', '卯戌', '辰酉', '巳申', '午未'];
-const LC = ['子午', '丑未', '寅申', '卯酉', '辰戌', '巳亥'];
-const pair = (l: string[], a: string, b: string) => l.some((p) => p === a + b || p === b + a);
-const sortBy = (ref: string) => (a: string, b: string) => [a, b].sort((x, y) => ref.indexOf(x) - ref.indexOf(y)).join('');
-const sortB = sortBy(BRANCHES), sortS = sortBy(STEMS);
-
-export type Relation = { name: string; type: '合' | '冲'; keys: string[]; day: boolean };
-export type RelResult = { list: Relation[]; score: number; dayChong: boolean };
-
-/**
- * 流（今日）若干柱 与 命盘四柱 的合冲
- * key 形如 t-g-0 / u-z-2（t=流，u=命；g=干，z=支；数字=柱位）
- * dayIdx：流柱中日柱的下标（-1 表示没有日柱）
- */
-export function relations(tp: Pillar[], up: Pillar[], dayIdx: number): RelResult {
-  const m = new Map<string, { name: string; type: '合' | '冲'; keys: Set<string>; day: boolean }>();
-  const add = (name: string, type: '合' | '冲', tk: string, uk: string, day: boolean) => {
-    let r = m.get(name);
-    if (!r) m.set(name, (r = { name, type, keys: new Set(), day: false }));
-    r.keys.add(tk); r.keys.add(uk);
-    if (day) r.day = true;
-  };
-  tp.forEach(([g, z], i) =>
-    up.forEach(([ug, uz], j) => {
-      if (pair(SH, g, ug)) add(sortS(g, ug) + '合', '合', `t-g-${i}`, `u-g-${j}`, false);
-      if (pair(LH, z, uz)) add(sortB(z, uz) + '合', '合', `t-z-${i}`, `u-z-${j}`, j === 2 && i === dayIdx);
-      if (pair(LC, z, uz)) add(sortB(z, uz) + '冲', '冲', `t-z-${i}`, `u-z-${j}`, j === 2 && i === dayIdx);
-    }),
-  );
-  const list = [...m.values()]
-    .map((r) => ({ ...r, keys: [...r.keys] }))
-    .sort((a, b) => Number(b.day) - Number(a.day) || (a.type === '冲' ? -1 : 1));
-  const he = new Set<string>(), ch = new Set<string>();
-  list.forEach((r) => r.keys.filter((k) => k[0] === 't').forEach((k) => (r.type === '合' ? he : ch).add(k)));
-  const dayChong = dayIdx >= 0 && pair(LC, tp[dayIdx][1], up[2][1]);
-  return { list, score: he.size - ch.size * 1.5 - (dayChong ? 1 : 0), dayChong };
+/** 子初换日。选中某一干支日时，晚子时属于它前一个公历日的 23 点。 */
+export function baziDateKey(now: Date) {
+  const day = new Date(now);
+  if (now.getHours() === 23) day.setDate(day.getDate() + 1);
+  return ymdKey(day);
 }
 
-/** 某个流字与命盘是否有合 / 冲 */
+export function pillarsForDay(key: string, now: Date): Pillar[] {
+  const [y, m, d] = key.split('-').map(Number);
+  return pillarsAt(new Date(y, m - 1, d - Number(now.getHours() === 23), now.getHours(), now.getMinutes(), now.getSeconds()));
+}
+
+// ---------------- 流命关系 ----------------
+const CHONG = ['子午', '丑未', '寅申', '卯酉', '辰戌', '巳亥'];
+const HAI = ['子未', '丑午', '寅巳', '卯辰', '申亥', '酉戌'];
+const XING = ['寅巳申', '丑戌未'];
+export type Relation = {
+  name: string; type: '合' | '冲' | '刑' | '害';
+  sub: '五合' | '六合' | '三合' | '半合' | '六冲' | '三刑' | '相刑' | '自刑' | '相害';
+  keys: string[]; day: boolean; element?: number;
+};
+export type RelResult = { list: Relation[]; dayChong: boolean };
+export const chartPairs = (chart: Chart): Pillar[] => chart.pillars.map(p => [p.g, p.z]);
+
+/** 每组只枚举一次。keys 保留所有参与的重复柱位，供流、命两排一起高亮。 */
+export function relations(tp: Pillar[], up: Pillar[], dayIdx: number, opts: { ext?: boolean } = {}): RelResult {
+  const list: Relation[] = [];
+  const columns = [0, 1].map(i => [tp.map(p => p[i]), up.map(p => p[i])]);
+  function add(group: string, sub: Relation['sub'], element?: number) {
+    const stem = sub === '五合';
+    const field = stem ? 'g' : 'z';
+    const [t, u] = columns[stem ? 0 : 1];
+    if (![...group].every(c => t.includes(c) || u.includes(c))) return false;
+    // 一个字须能与对盘的另一个字共同成组，只有自刑允许同字互配。
+    const participates = (c: string, other: string[]) => group.includes(c)
+      && other.some(d => group.includes(d) && (c !== d || sub === '自刑'));
+    const keys: string[] = [];
+    t.forEach((c, i) => { if (participates(c, u)) keys.push(`t-${field}-${i}`); });
+    if (!keys.length) return false;
+    u.forEach((c, i) => { if (participates(c, t)) keys.push(`u-${field}-${i}`); });
+    const day = !stem && keys.includes(`t-z-${dayIdx}`) && keys.includes('u-z-2')
+      && (sub === '自刑' || t[dayIdx] !== u[2]);
+    const type = sub.slice(-1) as Relation['type'];
+    const suffix = ['三合', '半合', '三刑', '自刑'].includes(sub) ? sub : type;
+    list.push({ name: group + suffix, type, sub, keys, day, element });
+    return true;
+  }
+  for (const [pair, e] of Object.entries(STEM_HE)) add(pair, '五合', e);
+  for (const [pair, e] of Object.entries(LIU_HE)) add(pair, '六合', e);
+  for (const pair of CHONG) add(pair, '六冲');
+  if (opts.ext) {
+    for (const [group, e] of Object.entries(SAN_HE)) {
+      if (add(group, '三合', e)) continue;
+      add(group.slice(0, 2), '半合', e);
+      add(group.slice(1), '半合', e);
+    }
+    for (const group of XING) {
+      if (add(group, '三刑')) continue;
+      add(group.slice(0, 2), '相刑');
+      add(group.slice(1), '相刑');
+      // 首尾两支已列六冲。
+    }
+    add('子卯', '相刑');
+    for (const z of '辰午酉亥') add(z + z, '自刑');
+    for (const pair of HAI) add(pair, '相害');
+  }
+  list.sort((a, b) => Number(b.day) - Number(a.day) || Number(b.type === '冲') - Number(a.type === '冲'));
+  return { list, dayChong: list.some(r => r.day && r.type === '冲') };
+}
+
 export function charRel(rel: RelResult, key: string) {
-  let he = false, ch = false;
-  for (const r of rel.list) if (r.keys.includes(key)) r.type === '合' ? (he = true) : (ch = true);
-  return { he, ch };
+  const types = rel.list.filter(r => r.keys.includes(key)).map(r => r.type);
+  return { he: types.includes('合'), ch: types.includes('冲'), xh: types.includes('刑') || types.includes('害') };
 }
 
-// ---------------- 吉 / 平 / 静（示意算法，后续替换为旺衰喜用） ----------------
+// ---------------- 吉 / 平 / 静 ----------------
 export type Level = { w: '吉' | '平' | '静'; c: string; tip: string };
 export const LEVELS: Level[] = [
   { w: '吉', c: '#2fb36a', tip: '诸事顺遂' },
   { w: '平', c: '#e39b2d', tip: '平稳如常' },
   { w: '静', c: '#6f8cff', tip: '宜静守，缓行事' },
 ];
-export const levelOf = (score: number, hi = 2, lo = -2) => (score >= hi ? LEVELS[0] : score <= lo ? LEVELS[2] : LEVELS[1]);
+export const levelOf = (score: number, hi = 1.2, lo = -1.2) => (score >= hi ? LEVELS[0] : score <= lo ? LEVELS[2] : LEVELS[1]);
 
 export const GOD_SENTENCE: Record<string, string> = {
   比肩: '比肩日，同伴助力，宜合作共事。', 劫财: '劫财日，社交增多，留意开销。',
@@ -205,28 +224,49 @@ export const GOD_SENTENCE: Record<string, string> = {
   偏印: '偏印日，思虑偏多，宜独处钻研。', 正印: '正印日，易得照拂，宜学习休整。',
 };
 
-/** 小卡片 / 合盘页用的今日概要（吉平静只看日柱，全天稳定，与万年历一致） */
-export function summarize(tp: Pillar[], up: Pillar[], me: string) {
-  const rel = relations(tp, up, 2);
-  const level = dayLevel(tp[2], up);
-  const god = tenGod(me, tp[2][0]);
-  let key = '';
-  if (rel.dayChong) key = sortB(tp[2][1], up[2][1]) + '冲';
-  else {
-    const r = rel.list.find((x) => x.keys.includes('t-z-2'));
-    if (r) key = r.name;
+const affinity = (e: number, xy: XiYongResult) =>
+  e === xy.xi[0] ? 2.4 : e === xy.xi[1] ? 1.8 : e === xy.ji[0] ? -2.4 : e === xy.ji[1] ? -1.8 : 0;
+
+/** 只让被评的那一柱参与打分，年、月和当前时辰不会拖动全月日评。 */
+function pillarScore([g, z]: Pillar, xy: XiYongResult, rel: RelResult) {
+  const stem = affinity(elemOf(g), xy);
+  const hidden = hiddenQi(z).reduce((sum, q) => sum + q.share * affinity(q.element, xy), 0);
+  const branch = (affinity(elemOf(z), xy) + hidden) / 2;
+  const same = elemOf(g) === elemOf(z) ? Math.sign(stem) * 0.4 : 0;
+  const primary = stem * 0.45 + branch * 0.55 + same;
+  let delta = 0;
+  for (const r of rel.list) {
+    if (r.type === '合' && r.element !== undefined) {
+      const a = affinity(r.element, xy);
+      delta += (a > 0 ? 0.8 : a < 0 ? -0.3 : 0.4) * (r.sub === '五合' ? 0.5 : 1);
+    } else if (r.type === '冲') {
+      const a = affinity(BE[(BRANCHES.indexOf(z) + 6) % 12], xy);
+      delta -= (a > 0 ? 1.2 : a < 0 ? 0.3 : 0.8) * (r.day ? 1 : 0.5);
+    } else {
+      delta -= r.day ? 0.6 : 0.25;
+    }
   }
-  const dayHe = rel.list.find((r) => r.day && r.type === '合');
-  const sentence =
-    GOD_SENTENCE[god] +
-    (rel.dayChong ? `${sortB(tp[2][1], up[2][1])}冲动日支，情绪与家宅宜稳。` : dayHe ? '日支逢合，人际和顺。' : '');
-  return { rel, god, key, level, sentence };
+  // 2.8 : 1.2，限制多组关系叠加后盖过本柱喜忌。
+  return +(primary + Math.max(-1.2, Math.min(1.2, delta))).toFixed(6);
 }
 
-/**
- * 某日吉 / 平 / 静：只用当日日柱与命盘的合冲打分
- * （年、月柱整月不变，计入会让整个月的日子同时偏吉或偏静，失去区分度）
- */
-export function dayLevel(day: Pillar, up: Pillar[]) {
-  return levelOf(relations([day], up, 0).score);
+export function ratePillar(p: Pillar, chart: Chart, xy: XiYongResult, ext = false) {
+  const rel = relations([p], chartPairs(chart), 0, { ext });
+  const score = pillarScore(p, xy, rel);
+  const key = rel.list.find(r => r.keys.includes('t-z-0'))?.name ?? rel.list[0]?.name ?? '';
+  return { rel, key, score, level: levelOf(score) };
+}
+
+export const dayLevel = (day: Pillar, chart: Chart, xy: XiYongResult, ext = false) =>
+  ratePillar(day, chart, xy, ext).level;
+export const hourLevel = (hour: Pillar, chart: Chart, xy: XiYongResult, ext = false) =>
+  ratePillar(hour, chart, xy, ext).level;
+
+export function summarize(tp: Pillar[], chart: Chart, xy: XiYongResult, ext = false) {
+  const rel = relations(tp, chartPairs(chart), 2, { ext });
+  const { level, key } = ratePillar(tp[2], chart, xy, ext);
+  const god = tenGod(chart.dayMaster, tp[2][0]);
+  const sentence = level.w === '吉' ? `${god}日，气合喜用，适合推进手边的事。`
+    : level.w === '静' ? `${god}日，宜放慢脚步，给自己留些余地。` : GOD_SENTENCE[god];
+  return { rel, god, key, level, sentence };
 }
