@@ -1,7 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 
+export const isMac =
+  typeof navigator !== 'undefined' && /Mac|Darwin/i.test(navigator.platform || navigator.userAgent);
+
 /**
- * 原生实时毛玻璃桥接（Windows.UI.Composition HostBackdropBrush + GaussianBlurEffect）
+ * 原生实时毛玻璃桥接（Windows: HostBackdropBrush + GaussianBlurEffect；macOS: NSVisualEffectView）
  * 支持同一窗口内的多个独立玻璃槽位（slot，默认为 'main'；右键菜单用 'main' + 'sub'）。
  */
 export type GlassHandle = {
@@ -18,6 +21,8 @@ export type GlassHandle = {
     opacity?: number,
     slot?: string,
   ) => Promise<void>;
+  /** 同步深/浅色外观到原生材质（macOS NSVisualEffectView 使用，Windows 为空操作） */
+  setTheme: (dark: boolean) => void;
   /** 隐藏某个槽位的原生玻璃 */
   hide: (slot?: string) => void;
   /** 采样卡片四周的真实屏幕平均亮度 (0..1) */
@@ -68,7 +73,8 @@ export async function attachGlass(blur = 24): Promise<GlassHandle> {
 
   function push(slot: string, x: number, y: number, w: number, h: number, r: number, o: number): Promise<void> {
     if (!native) return Promise.resolve();
-    const key = `${Math.round(x * 2)},${Math.round(y * 2)},${Math.round(w * 2)},${Math.round(h * 2)},${Math.round(r * 2)},${Math.round(o * 100)}`;
+    const winTag = isMac ? `,${window.innerWidth}x${window.innerHeight}` : '';
+    const key = `${Math.round(x * 2)},${Math.round(y * 2)},${Math.round(w * 2)},${Math.round(h * 2)},${Math.round(r * 2)},${Math.round(o * 100)}${winTag}`;
     if (key === lastKey.get(slot) && !sending.has(slot) && !pending.has(slot)) {
       return Promise.resolve();
     }
@@ -93,13 +99,16 @@ export async function attachGlass(blur = 24): Promise<GlassHandle> {
   ): Promise<void> {
     if (!native) return Promise.resolve();
     const dpr = window.devicePixelRatio || 1;
-    // 内缩 1px（被卡片 1px 描边完全覆盖），杜绝边缘抗锯齿/跨进程微露白
-    const inset = 1.0 * dpr;
+    // 内缩 1px（Windows 1px 描边覆盖）；macOS 使用 0.5px 细描边，内缩 0.5px 避免留缝
+    const insetCss = isMac ? 0.5 : 1.0;
+    const inset = insetCss * dpr;
     const w = Math.max(0, widthCss * dpr - inset * 2);
     const h = Math.max(0, heightCss * dpr - inset * 2);
-    const r = Math.min(radiusCss * dpr, w / 2, h / 2);
+    const r = Math.max(0, Math.min((isMac ? radiusCss - insetCss : radiusCss) * dpr, w / 2, h / 2));
     return push(slot, leftCss * dpr + inset, topCss * dpr + inset, w, h, r, opacity);
   }
+
+  let lastDark: boolean | null = null;
 
   return {
     get native() {
@@ -111,6 +120,11 @@ export async function attachGlass(blur = 24): Promise<GlassHandle> {
       return syncRect(rect.left, rect.top, rect.width, rect.height, radiusCss, opacity, slot);
     },
     syncRect,
+    setTheme(dark: boolean) {
+      if (!native || !isMac || lastDark === dark) return;
+      lastDark = dark;
+      void invoke('glass_theme', { dark }).catch(() => {});
+    },
     hide(slot = 'main') {
       void push(slot, 0, 0, 0, 0, 0, 0);
     },

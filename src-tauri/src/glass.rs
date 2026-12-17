@@ -328,6 +328,460 @@ mod imp {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod mac_imp {
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2::{msg_send, MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+        NSAutoresizingMaskOptions, NSColor, NSView, NSVisualEffectBlendingMode,
+        NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
+        NSWindowOrderingMode,
+    };
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{CGMutablePath, CGPath};
+    use objc2_foundation::{ns_string, NSArray, NSNumber, NSPoint, NSRect, NSSize};
+    use objc2_quartz_core::{
+        kCACornerCurveCircular, kCAFillRuleEvenOdd, CALayer, CAShapeLayer, CATransaction,
+    };
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::ptr;
+    use std::sync::mpsc;
+
+    enum MacPanel {
+        /// 原生 CoreAnimation 阴影（带 EvenOdd 镂空遮罩，杜绝 WebKit 透明 box-shadow 四角方影且不污染玻璃通透感）
+        /// + 外层普通 CALayer 圆角裁剪 + 内层 CABackdropLayer 实时高斯模糊
+        Backdrop {
+            shadow_clip: Retained<CALayer>,
+            shadow_mask: Retained<CAShapeLayer>,
+            shadow_caster: Retained<CALayer>,
+            container: Retained<CALayer>,
+            backdrop: Retained<CALayer>,
+            last_opacity: f32,
+        },
+        /// 兜底：标准公开 NSVisualEffectView
+        Vev(Retained<NSVisualEffectView>),
+    }
+
+    struct MacWinTarget {
+        ns_window: Retained<NSWindow>,
+        host_view: Retained<NSView>,
+        /// 保活窗口级 BehindWindow 合成的 1×1 透明探针视图（确保 WindowServer 持续向窗口提供实时背景帧）
+        _backdrop_keeper: Retained<NSVisualEffectView>,
+        blur_radius: f64,
+        panels: HashMap<String, MacPanel>,
+        dark: bool,
+    }
+
+    thread_local! {
+        static MAC_STATE: RefCell<HashMap<String, MacWinTarget>> = RefCell::new(HashMap::new());
+    }
+
+    fn apply_vev_material(vev: &NSVisualEffectView, dark: bool) {
+        let name = unsafe {
+            if dark {
+                NSAppearanceNameDarkAqua
+            } else {
+                NSAppearanceNameAqua
+            }
+        };
+        if let Some(app) = NSAppearance::appearanceNamed(name) {
+            vev.setAppearance(Some(&app));
+        }
+        vev.setMaterial(if dark {
+            NSVisualEffectMaterial::HUDWindow
+        } else {
+            NSVisualEffectMaterial::Menu
+        });
+    }
+
+    fn apply_shadow_style(caster: &CALayer, dark: bool, opacity: f32) {
+        let base = if dark { 0.34f32 } else { 0.16f32 };
+        caster.setShadowOpacity((base * opacity).clamp(0.0, 1.0));
+        caster.setShadowRadius(if dark { 18.0 } else { 15.0 });
+        caster.setShadowOffset(CGSize::new(0.0, -5.0));
+    }
+
+    fn make_backdrop_layer(blur_radius: f64) -> Option<Retained<CALayer>> {
+        let backdrop_cls = AnyClass::get(c"CABackdropLayer")?;
+        let filter_cls = AnyClass::get(c"CAFilter")?;
+        unsafe {
+            let layer: Option<Retained<CALayer>> = msg_send![backdrop_cls, layer];
+            let layer = layer?;
+            let yes = NSNumber::numberWithBool(true);
+            let scale = NSNumber::numberWithDouble(0.5);
+            let _: () = msg_send![&*layer, setValue: &*yes, forKey: ns_string!("windowServerAware")];
+            let _: () = msg_send![&*layer, setValue: &*scale, forKey: ns_string!("scale")];
+
+            let blur: Option<Retained<AnyObject>> =
+                msg_send![filter_cls, filterWithType: ns_string!("gaussianBlur")];
+            let sat: Option<Retained<AnyObject>> =
+                msg_send![filter_cls, filterWithType: ns_string!("colorSaturate")];
+            let (Some(blur), Some(sat)) = (blur, sat) else {
+                return None;
+            };
+            let r_num = NSNumber::numberWithDouble(blur_radius);
+            let sat_num = NSNumber::numberWithDouble(1.75);
+            let _: () = msg_send![&*blur, setValue: &*r_num, forKey: ns_string!("inputRadius")];
+            let _: () = msg_send![&*blur, setValue: &*yes, forKey: ns_string!("inputNormalizeEdges")];
+            let _: () = msg_send![&*sat, setValue: &*sat_num, forKey: ns_string!("inputAmount")];
+
+            let filters = NSArray::from_retained_slice(&[blur, sat]);
+            layer.setFilters(Some(&filters));
+            Some(layer)
+        }
+    }
+
+    fn make_panel(
+        mtm: MainThreadMarker,
+        host_view: &NSView,
+        content_view: &NSView,
+        blur_radius: f64,
+        dark: bool,
+    ) -> MacPanel {
+        if let Some(backdrop) = make_backdrop_layer(blur_radius) {
+            if let Some(host_layer) = host_view.layer() {
+                let shadow_clip = CALayer::layer();
+                shadow_clip.setMasksToBounds(false);
+                shadow_clip.setHidden(true);
+
+                let shadow_mask = CAShapeLayer::layer();
+                unsafe {
+                    shadow_mask.setFillRule(kCAFillRuleEvenOdd);
+                    shadow_clip.setMask(Some(&**shadow_mask));
+                }
+
+                let shadow_caster = CALayer::layer();
+                shadow_caster.setMasksToBounds(false);
+                apply_shadow_style(&shadow_caster, dark, 1.0);
+                shadow_clip.addSublayer(&shadow_caster);
+                host_layer.addSublayer(&shadow_clip);
+
+                let container = CALayer::layer();
+                container.setMasksToBounds(true);
+                container.setHidden(true);
+                unsafe {
+                    container.setCornerCurve(kCACornerCurveCircular);
+                }
+                container.addSublayer(&backdrop);
+                host_layer.addSublayer(&container);
+                return MacPanel::Backdrop {
+                    shadow_clip,
+                    shadow_mask,
+                    shadow_caster,
+                    container,
+                    backdrop,
+                    last_opacity: 1.0,
+                };
+            }
+        }
+        let vev = NSVisualEffectView::initWithFrame(
+            NSVisualEffectView::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
+        );
+        vev.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        vev.setState(NSVisualEffectState::Active);
+        vev.setWantsLayer(true);
+        vev.setHidden(true);
+        apply_vev_material(&vev, dark);
+        let view_ref: &NSView = &*vev;
+        content_view.addSubview_positioned_relativeTo(view_ref, NSWindowOrderingMode::Below, None);
+        MacPanel::Vev(vev)
+    }
+
+    fn attach_on_main(
+        mtm: MainThreadMarker,
+        ns_win_ptr: usize,
+        label: String,
+        blur_radius: f64,
+    ) -> bool {
+        let Some(ns_win) = (unsafe { Retained::retain(ns_win_ptr as *mut NSWindow) }) else {
+            return false;
+        };
+        ns_win.setOpaque(false);
+        ns_win.setBackgroundColor(Some(&NSColor::clearColor()));
+        ns_win.setHasShadow(false);
+
+        let Some(content_view) = ns_win.contentView() else {
+            return false;
+        };
+        content_view.setWantsLayer(true);
+
+        MAC_STATE.with(|s| {
+            let mut map = s.borrow_mut();
+            if map.contains_key(&label) {
+                return true;
+            }
+            let bounds = content_view.bounds();
+            let host_view = NSView::initWithFrame(NSView::alloc(mtm), bounds);
+            host_view.setAutoresizingMask(
+                NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable,
+            );
+            host_view.setWantsLayer(true);
+            content_view.addSubview_positioned_relativeTo(
+                &host_view,
+                NSWindowOrderingMode::Below,
+                None,
+            );
+
+            // 1×1 透明 BehindWindow 探针视图，确保 WindowServer 为该 NSWindow 保持实时背景缓冲
+            let keeper = NSVisualEffectView::initWithFrame(
+                NSVisualEffectView::alloc(mtm),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0)),
+            );
+            keeper.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+            keeper.setState(NSVisualEffectState::Active);
+            keeper.setAlphaValue(0.001);
+            let keeper_ref: &NSView = &*keeper;
+            content_view.addSubview_positioned_relativeTo(
+                keeper_ref,
+                NSWindowOrderingMode::Below,
+                None,
+            );
+
+            let main = make_panel(mtm, &host_view, &content_view, blur_radius, false);
+            let mut panels = HashMap::new();
+            panels.insert("main".to_string(), main);
+            map.insert(
+                label,
+                MacWinTarget {
+                    ns_window: ns_win,
+                    host_view,
+                    _backdrop_keeper: keeper,
+                    blur_radius,
+                    panels,
+                    dark: false,
+                },
+            );
+            true
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_on_main(
+        mtm: MainThreadMarker,
+        label: &str,
+        slot: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        o: f32,
+    ) {
+        MAC_STATE.with(|s| {
+            let mut map = s.borrow_mut();
+            let Some(wt) = map.get_mut(label) else {
+                return;
+            };
+            let Some(content_view) = wt.ns_window.contentView() else {
+                return;
+            };
+            let bounds = content_view.bounds();
+            wt.host_view.setFrame(bounds);
+
+            if !wt.panels.contains_key(slot) {
+                let p = make_panel(mtm, &wt.host_view, &content_view, wt.blur_radius, wt.dark);
+                wt.panels.insert(slot.to_string(), p);
+            }
+            let dark = wt.dark;
+            let scale = wt.ns_window.backingScaleFactor().max(1.0);
+            let panel = wt.panels.get_mut(slot).unwrap();
+
+            let x_pt = (x as f64) / scale;
+            let y_pt = (y as f64) / scale;
+            let w_pt = (w as f64) / scale;
+            let h_pt = (h as f64) / scale;
+            let r_pt = ((r as f64) / scale).min(w_pt * 0.5).min(h_pt * 0.5);
+
+            let hide = w_pt <= 0.5 || h_pt <= 0.5 || o <= 0.005;
+            let appkit_y = if content_view.isFlipped() {
+                y_pt
+            } else {
+                bounds.size.height - y_pt - h_pt
+            };
+
+            match panel {
+                MacPanel::Backdrop {
+                    shadow_clip,
+                    shadow_mask,
+                    shadow_caster,
+                    container,
+                    backdrop,
+                    last_opacity,
+                } => {
+                    CATransaction::begin();
+                    CATransaction::setDisableActions(true);
+                    if hide {
+                        shadow_clip.setHidden(true);
+                        container.setHidden(true);
+                    } else {
+                        let o_clamped = o.clamp(0.0, 1.0);
+                        *last_opacity = o_clamped;
+                        let card_rect = CGRect::new(
+                            CGPoint::new(x_pt, appkit_y),
+                            CGSize::new(w_pt, h_pt),
+                        );
+                        let local_rect = CGRect::new(
+                            CGPoint::new(0.0, 0.0),
+                            CGSize::new(w_pt, h_pt),
+                        );
+                        let win_rect = CGRect::new(
+                            CGPoint::new(0.0, 0.0),
+                            CGSize::new(bounds.size.width, bounds.size.height),
+                        );
+
+                        // 更新外围圆角阴影 + 内部 EvenOdd 镂空遮罩
+                        shadow_clip.setFrame(win_rect);
+                        shadow_mask.setFrame(win_rect);
+                        shadow_mask.setContentsScale(scale);
+                        let cutout = CGMutablePath::new();
+                        unsafe {
+                            CGMutablePath::add_rect(Some(&*cutout), ptr::null(), win_rect);
+                            CGMutablePath::add_rounded_rect(
+                                Some(&*cutout),
+                                ptr::null(),
+                                card_rect,
+                                r_pt,
+                                r_pt,
+                            );
+                        }
+                        shadow_mask.setPath(Some(&**cutout));
+
+                        shadow_caster.setFrame(card_rect);
+                        let shadow_path =
+                            unsafe { CGPath::with_rounded_rect(local_rect, r_pt, r_pt, ptr::null()) };
+                        shadow_caster.setShadowPath(Some(&*shadow_path));
+                        apply_shadow_style(shadow_caster, dark, o_clamped);
+                        shadow_clip.setHidden(false);
+
+                        // 更新圆角裁剪容器与 CABackdropLayer
+                        container.setFrame(card_rect);
+                        container.setCornerRadius(r_pt);
+                        container.setOpacity(o_clamped);
+                        container.setHidden(false);
+                        backdrop.setFrame(local_rect);
+                    }
+                    CATransaction::commit();
+                }
+                MacPanel::Vev(vev) => {
+                    if hide {
+                        vev.setHidden(true);
+                    } else {
+                        vev.setFrame(NSRect::new(
+                            NSPoint::new(x_pt, appkit_y),
+                            NSSize::new(w_pt, h_pt),
+                        ));
+                        vev.setAlphaValue((o as f64).clamp(0.0, 1.0));
+                        vev.setHidden(false);
+                        if let Some(layer) = vev.layer() {
+                            layer.setCornerRadius(r_pt);
+                            layer.setMasksToBounds(true);
+                            unsafe {
+                                layer.setCornerCurve(kCACornerCurveCircular);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn set_theme_on_main(label: &str, dark: bool) {
+        MAC_STATE.with(|s| {
+            let mut map = s.borrow_mut();
+            let Some(wt) = map.get_mut(label) else {
+                return;
+            };
+            if wt.dark == dark {
+                return;
+            }
+            wt.dark = dark;
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            for panel in wt.panels.values() {
+                match panel {
+                    MacPanel::Backdrop {
+                        shadow_caster,
+                        last_opacity,
+                        ..
+                    } => {
+                        apply_shadow_style(shadow_caster, dark, *last_opacity);
+                    }
+                    MacPanel::Vev(vev) => {
+                        apply_vev_material(vev, dark);
+                    }
+                }
+            }
+            CATransaction::commit();
+        });
+    }
+
+    pub fn attach(window: &tauri::WebviewWindow, blur: f32) -> bool {
+        let Ok(raw) = window.ns_window() else {
+            return false;
+        };
+        let ptr = raw as usize;
+        let label = window.label().to_string();
+        let blur_radius = (blur as f64).clamp(12.0, 36.0);
+        if let Some(mtm) = MainThreadMarker::new() {
+            attach_on_main(mtm, ptr, label, blur_radius)
+        } else {
+            let (tx, rx) = mpsc::sync_channel(1);
+            if window
+                .run_on_main_thread(move || {
+                    let ok = MainThreadMarker::new()
+                        .map(|mtm| attach_on_main(mtm, ptr, label, blur_radius))
+                        .unwrap_or(false);
+                    let _ = tx.send(ok);
+                })
+                .is_err()
+            {
+                return false;
+            }
+            rx.recv().unwrap_or(false)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(
+        window: &tauri::WebviewWindow,
+        slot: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        o: f32,
+    ) {
+        let label = window.label().to_string();
+        let slot = slot.to_string();
+        if let Some(mtm) = MainThreadMarker::new() {
+            update_on_main(mtm, &label, &slot, x, y, w, h, r, o);
+        } else {
+            let _ = window.run_on_main_thread(move || {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    update_on_main(mtm, &label, &slot, x, y, w, h, r, o);
+                }
+            });
+        }
+    }
+
+    pub fn set_theme(window: &tauri::WebviewWindow, dark: bool) {
+        let label = window.label().to_string();
+        if MainThreadMarker::new().is_some() {
+            set_theme_on_main(&label, dark);
+        } else {
+            let _ = window.run_on_main_thread(move || {
+                set_theme_on_main(&label, dark);
+            });
+        }
+    }
+}
+
 #[tauri::command]
 pub fn glass_attach(window: tauri::WebviewWindow, blur: Option<f32>) -> bool {
     #[cfg(windows)]
@@ -341,7 +795,11 @@ pub fn glass_attach(window: tauri::WebviewWindow, blur: Option<f32>) -> bool {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        mac_imp::attach(&window, blur.unwrap_or(24.0))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, blur);
         false
@@ -367,9 +825,26 @@ pub fn glass_update(
             eprintln!("glass_update failed: {e}");
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let s = slot.as_deref().unwrap_or("main");
+        mac_imp::update(&window, s, x, y, w, h, r, o);
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, slot, x, y, w, h, r, o);
+    }
+}
+
+#[tauri::command]
+pub fn glass_theme(window: tauri::WebviewWindow, dark: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        mac_imp::set_theme(&window, dark);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, dark);
     }
 }
 

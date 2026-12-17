@@ -4,7 +4,7 @@
   import { emit, listen } from '@tauri-apps/api/event';
   import { settings, natal, isDark, watchTime } from '../lib/settings.svelte';
   import { Spring, T, composite, springCurve, clamp } from '../lib/spring';
-  import { attachGlass, type GlassHandle } from '../lib/glass';
+  import { attachGlass, isMac, type GlassHandle } from '../lib/glass';
   import { createFrost, frostStyle, type FrostLayer } from '../lib/frost';
   import { baziDateKey } from '../lib/bazi';
   import { tr } from '../lib/i18n';
@@ -189,6 +189,7 @@
       nativeGlass = glass.native;
       if (glass.native) {
         if (frostEl) frostEl.style.cssText = 'display:none';
+        glass.setTheme(dark);
       } else {
         frostCtl = createFrost((f) => {
           frost = f;
@@ -205,7 +206,9 @@
     });
     const u2 = win.onFocusChanged(({ payload }) => { if (!payload && open && !pinned) close(); });
     const key = (e: KeyboardEvent) => { if (!e.defaultPrevented && e.key === 'Escape') close(); };
+    const onMacResize = () => { if (isMac && open) syncGlass(); };
     window.addEventListener('keydown', key);
+    if (isMac) window.addEventListener('resize', onMacResize);
     const u3 = import.meta.env.DEV ? listen<string>('debug:tab', (e) => { pinned = true; setTab(e.payload); }) : Promise.resolve(() => {});
     return () => {
       disposed = true;
@@ -214,7 +217,12 @@
       frostCtl?.destroy();
       u1.then((f) => f()); u2.then((f) => f()); u3.then((f) => f());
       window.removeEventListener('keydown', key);
+      if (isMac) window.removeEventListener('resize', onMacResize);
     };
+  });
+
+  $effect(() => {
+    if (isMac && nativeGlass) glass?.setTheme(dark);
   });
 
   function onBackdrop(e: PointerEvent) {
@@ -223,7 +231,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="theme root" class:dark style={veilStyle} onpointerdown={onBackdrop}>
+<div class="theme root" class:dark class:mac-glass={isMac && nativeGlass} style={veilStyle} onpointerdown={onBackdrop}>
   <div class="card glass" class:solid={!nativeGlass && !hasFrost} bind:this={cardEl} style="left:{PAD}px;top:{PAD}px;width:{CW}px">
     <div class="frost" bind:this={frostEl}></div>
     <div class="tint"></div>

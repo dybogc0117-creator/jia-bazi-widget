@@ -7,7 +7,7 @@
   import { enable as autoOn, disable as autoOff, isEnabled as autoIs } from '@tauri-apps/plugin-autostart';
   import { settings, natal, update, isDark, watchTime, type Layout, type ThemeMode } from '../lib/settings.svelte';
   import { Spring, T, composite, clamp } from '../lib/spring';
-  import { attachGlass, type GlassHandle } from '../lib/glass';
+  import { attachGlass, isMac, type GlassHandle } from '../lib/glass';
   import { createFrost, frostStyle, type FrostLayer } from '../lib/frost';
   import { press } from '../lib/actions';
   import { pillarsAt, summarize, charRel, elemOf, LEVELS, type Pillar } from '../lib/bazi';
@@ -296,7 +296,9 @@
       glass = await attachGlass(24);
       if (disposed) return;
       nativeGlass = glass.native;
-      if (!nativeGlass) {
+      if (nativeGlass) {
+        glass.setTheme(dark);
+      } else {
         frostCtl = createFrost((f) => {
           frost = f;
           if (open) glass?.sampleLuma(winPos.x, winPos.y, mainEl).then(l => { if (l !== null) bgLuma = l; });
@@ -392,12 +394,16 @@
   });
   const mainLeft = $derived(kind === 'card' ? (subSide === 'right' ? PAD : PAD + SUB_W + GAP)
     : TRAY_WIN_W - PAD - (kind === 'about' ? ABOUT_W : TRAY_W));
+  $effect(() => {
+    if (isMac && nativeGlass) glass?.setTheme(dark);
+  });
+
   const subTop = $derived(Math.min(mainTop, Math.max(PAD, CARD_WIN_H - PAD - subHeight)));
   const subLeft = $derived(subSide === 'right' ? PAD + MAIN_W + GAP : PAD);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="theme root" class:dark style={veilStyle} onpointerdown={onBackdrop}>
+<div class="theme root" class:dark class:mac-glass={isMac && nativeGlass} style={veilStyle} onpointerdown={onBackdrop}>
   <!-- 主磨砂面板（卡片右键一级菜单 / 托盘右键菜单 / 关于甲） -->
   <div
     class="panel glass"

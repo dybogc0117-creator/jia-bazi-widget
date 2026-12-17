@@ -5,7 +5,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { settings, natal, update, isDark, watchTime, type Layout, type Profile } from '../lib/settings.svelte';
   import { Spring, T, composite, springCurve, rubber, clamp } from '../lib/spring';
-  import { attachGlass, type GlassHandle } from '../lib/glass';
+  import { attachGlass, isMac, type GlassHandle } from '../lib/glass';
   import { createFrost, frostStyle, type FrostLayer } from '../lib/frost';
   import { pillarsAt, summarize, lunarLabel, type Pillar } from '../lib/bazi';
   import CardFour from './CardFour.svelte';
@@ -526,7 +526,11 @@
           cardEl.style.transform = `translateY(${v.ty.toFixed(2)}px) perspective(800px) rotateX(${v.rx.toFixed(2)}deg) rotateY(${v.ry.toFixed(2)}deg) scale(${v.sc.toFixed(4)})`;
         }
         const l = clamp(v.lift, 0, 1.2);
-        cardEl.style.boxShadow = `0 ${4 + 10 * l}px ${18 + 22 * l}px rgba(var(--shadow), calc(var(--shadow-a) * ${0.72 + 0.58 * l})), inset 0 1px 0 var(--edge-in)`;
+        if (isMac && nativeGlass) {
+          cardEl.style.boxShadow = '';
+        } else {
+          cardEl.style.boxShadow = `0 ${4 + 10 * l}px ${18 + 22 * l}px rgba(var(--shadow), calc(var(--shadow-a) * ${0.72 + 0.58 * l})), inset 0 1px 0 var(--edge-in)`;
+        }
         if (shrinkPending === 0) void syncGlass();
       }),
       sheen.on((v) => (sheenEl.style.opacity = String(v))),
@@ -542,7 +546,9 @@
       if (disposed) return;
       nativeGlass = glass.native;
       if (glass.native) {
+        if (isMac && cardEl) cardEl.style.boxShadow = '';
         applyFrost();
+        glass.setTheme(dark);
         syncGlass();
       } else {
         frostCtl = createFrost((f) => {
@@ -604,13 +610,16 @@
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && editing && settings.profile) cancelEdit();
     };
+    const onMacResize = () => { if (isMac) void syncGlass(); };
     window.addEventListener('keydown', onKey);
+    if (isMac) window.addEventListener('resize', onMacResize);
     const lumaTimer = setInterval(() => { if (!dragging) sampleBackdrop(); }, 2500);
 
     return () => {
       disposed = true;
       clearInterval(lumaTimer);
       window.removeEventListener('keydown', onKey);
+      if (isMac) window.removeEventListener('resize', onMacResize);
       offs.forEach((o) => o());
       frostCtl?.destroy();
       un1.then((f) => f());
@@ -642,6 +651,10 @@
       syncWindow();
       scheduleShrink();
     }
+  });
+
+  $effect(() => {
+    if (isMac && nativeGlass) glass?.setTheme(dark);
   });
 
   // 透明留白区域点击穿透：鼠标不在卡片上时忽略鼠标事件（录入生辰或菜单打开时不穿透）
@@ -686,7 +699,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="theme root" class:dark style={veilStyle} onpointerdown={onRootDown}>
+<div class="theme root" class:dark class:mac-glass={isMac && nativeGlass} style={veilStyle} onpointerdown={onRootDown}>
   <div class="stage" bind:this={stageEl} style="left:{M}px;top:{M}px">
     <div class="zoom-box" bind:this={zoomEl}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->

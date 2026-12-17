@@ -65,6 +65,7 @@ pub fn run() {
             desktop::widget_set_level,
             glass::glass_attach,
             glass::glass_update,
+            glass::glass_theme,
             glass::backdrop_luma,
             wallpaper::wallpaper_sig,
             wallpaper::wallpaper_info

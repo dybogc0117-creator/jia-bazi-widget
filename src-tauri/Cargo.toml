@@ -1,6 +1,6 @@
 [package]
 name = "bazi-widget"
-version = "0.2.1"
+version = "0.2.2"
 description = "八字小组件"
 edition = "2021"
 
@@ -24,8 +24,11 @@ base64 = "0.22"
 [target.'cfg(target_os = "macos")'.dependencies]
 tempfile = "3"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSString", "NSURL", "NSValue", "NSEnumerator"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSScreen", "NSWorkspace", "NSColor", "NSColorSpace"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGPath"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSKeyValueCoding", "NSObject", "NSString", "NSURL", "NSValue", "NSEnumerator", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAShapeLayer", "CATransaction", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSColor", "NSColorSpace", "NSGraphics", "NSResponder", "NSScreen", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-quartz-core"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.61"

@@ -100,6 +100,42 @@ input::placeholder { color: var(--sub); opacity: 1; }
 .dark .glass > .tint::after { opacity: .055; }
 .glass.solid > .tint { background: var(--glass-solid); }
 
+/* ---------- macOS 原生 CABackdropLayer 专属苹果液态磨砂釉面（Windows 不启用） ---------- */
+.theme.mac-glass:not(.dark) {
+  --mu: #137039; --huo: #c8271c; --tu: #7f5016; --jin: #a46e04; --shui: #1857b0;
+  --ink: #141620; --sub: rgba(20, 22, 32, .72);
+}
+.theme.mac-glass .glass {
+  border: 0.5px solid rgba(255, 255, 255, .62);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, .88),
+    inset 0 -0.5px 0 rgba(0, 0, 0, .06);
+}
+.theme.mac-glass.dark .glass {
+  border: 0.5px solid rgba(255, 255, 255, .24);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, .28),
+    inset 0 -0.5px 0 rgba(0, 0, 0, .32);
+}
+.theme.mac-glass .glass > .tint {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, .52) 0%,
+    rgba(255, 255, 255, .44) 52%,
+    rgba(246, 249, 255, .38) 100%
+  );
+}
+.theme.mac-glass.dark .glass > .tint {
+  background: linear-gradient(
+    155deg,
+    rgba(36, 40, 56, .44) 0%,
+    rgba(18, 20, 30, .36) 55%,
+    rgba(12, 14, 22, .42) 100%
+  );
+}
+.theme.mac-glass .glass > .tint::after { opacity: .028; }
+.theme.mac-glass.dark .glass > .tint::after { opacity: .040; }
+
 .glass > .sheen {
   position: absolute; inset: 0; z-index: 0; pointer-events: none; transition: none;
   background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, .48), transparent 60%);
